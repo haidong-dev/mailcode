@@ -23,12 +23,13 @@ Zero third-party dependencies · IMAP IDLE real-time push (1–2s) · Threaded m
 
 ## Why Email?
 
-Everyone is building Telegram, Discord, and Slack bots to control local coding agents away from their desk. **Email already solves the hardest parts for free:**
+Everyone is building Telegram, Discord, and Slack bots to control local coding agents away from their desk. **Email already solves both the technical and human sides of async AI work:**
 
-- **Zero extra apps & zero cloud relays** — works from Apple Mail, Gmail, Fastmail, Outlook, Thunderbird, or any phone out of the box.
-- **Native multi-threading** — every email thread maps 1:1 to a persistent agent session via standard RFC 5322 `In-Reply-To` / `References` headers. Reply to continue; start a new email for a clean session.
-- **Forward real context effortlessly** — forward a bug report, invoice, screenshot, or PDF straight to your agent mailbox. MailCode preserves full forwarded content on new threads and strips quoted noise only on follow-up replies.
-- **Long-form readability & real deliverables** — Markdown responses (tables, fenced code blocks, GitHub Alerts, task checklists) render into crisp mobile-first HTML cards, with generated images previewed inline and artifacts attached automatically.
+- **Calm, async pace — a buffer wall against AI urgency** — Staring at a streaming terminal or chat window subtly pulls you into the agent's tempo and breaks deep focus. Email puts a healthy async buffer between you and the agent: fire off a task, go back to your real work, and review the finished result whenever *you* have time.
+- **Subject lines keep parallel tasks organized** — Chat threads blur together fast. Every email naturally carries a clear subject, timeline, searchability, and archive state — turning your inbox into a clean, structured task ledger.
+- **One-click handoff to teammates and clients** — When an agent finishes a milestone (a report, audit, chart, or PDF), sharing it out of a terminal usually means downloading, reformatting, and copy-pasting. With MailCode, the agent delivers a polished HTML email with attachments straight to you first; once you approve it, just hit **Forward** to send or CC stakeholders with zero friction.
+- **Zero extra apps & zero cloud relays** — works natively from Apple Mail, Gmail, Fastmail, Outlook, Thunderbird, or any phone out of the box.
+- **Native multi-threading & real context** — RFC 5322 `In-Reply-To` / `References` headers map 1:1 to persistent CLI sessions. Forward a bug report, invoice, screenshot, or PDF straight to your agent mailbox (full forwarded content is preserved on new threads; quoted noise is stripped on follow-ups).
 - **Reply to cron reports to investigate** — pair with `mailcode send` so any nightly build report or server alert can be replied to directly to kick off an AI investigation with full context.
 
 ---
