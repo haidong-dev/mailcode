@@ -94,6 +94,7 @@ def send_email(
     status_badge: Optional[str] = None,
     model_label: str = "",
     duration_seconds: Optional[float] = None,
+    git_diff: Optional[Dict[str, Any]] = None,
     outbox_files: Optional[Sequence[Path]] = None,
     footer_note: Optional[str] = None,
     custom_headers: Optional[Dict[str, str]] = None,
@@ -198,6 +199,14 @@ def send_email(
         msg["References"] = " ".join(refs)
 
     plain_parts = [(body_md or "").strip()]
+    if git_diff:
+        fc = git_diff.get("files_count", 0)
+        ins = git_diff.get("insertions", 0)
+        dels = git_diff.get("deletions", 0)
+        files_list = ", ".join(str(x) for x in (git_diff.get("files") or [])[:10])
+        plain_parts.append(
+            f"\n[{t(locale, 'plain_git_diff')}] {fc} file(s) (+{ins} / -{dels}): {files_list}"
+        )
     if attachments_meta:
         plain_parts.append(
             f"\n[{t(locale, 'plain_attachments')}]\n"
@@ -229,6 +238,7 @@ def send_email(
         model_label=model_label,
         duration_seconds=duration_seconds,
         brand_name=str(cfg.get("display_name") or "MailCode Agent"),
+        git_diff=git_diff,
         attachments=attachments_meta,
         inline_images=inline_images_meta,
         links=linked_meta,

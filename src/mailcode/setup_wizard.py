@@ -190,11 +190,28 @@ def run_doctor(cfg: Dict[str, Any]) -> int:
         print(f"Workspace: [FAIL] Directory does not exist: {ws}")
         ok_all = False
 
+    named_ws = cfg.get("workspaces") or {}
+    if named_ws:
+        print("Named Workspaces (+repo / [repo:name]):")
+        for key, raw_path in named_ws.items():
+            p = Path(str(raw_path))
+            if p.is_dir():
+                print(f"  - {key:12s} [OK]   {p}")
+            else:
+                print(f"  - {key:12s} [FAIL] {p} (missing)")
+                ok_all = False
+
     allowed = cfg.get("allowed_senders") or []
     if allowed:
         print(f"Whitelist: [OK] {', '.join(allowed)}")
     else:
         print("Whitelist: [WARN] allowed_senders is empty — all inbound emails will be ignored.")
+
+    auth_req = str(cfg.get("require_auth_pass") or "none").lower()
+    if auth_req == "none":
+        print("Auth Check:[INFO] require_auth_pass=none (recommend 'dmarc' for internet-facing mailboxes)")
+    else:
+        print(f"Auth Check:[OK]   require_auth_pass={auth_req}")
 
     # Check providers
     print("\nDetected CLI Agents:")

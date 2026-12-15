@@ -11,7 +11,14 @@
   "allowed_senders": [
     "you@example.com"
   ],
+  "require_auth_pass": "dmarc",
   "workspace": "~/projects/my-repo",
+  "workspaces": {
+    "backend": "~/projects/backend",
+    "ios": "~/projects/ios-app"
+  },
+  "include_git_diff": true,
+  "git_diff_max_lines": 120,
   "locale": "en",
   "default_provider": "claude",
   "default_model": "",

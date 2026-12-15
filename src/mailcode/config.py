@@ -90,7 +90,9 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "smtp_port": 465,
     "smtp_security": "ssl",  # "ssl" | "starttls" | "none"
     "allowed_senders": [],
+    "require_auth_pass": "none",  # "none" | "dmarc" | "dkim" | "spf" | "dkim,dmarc"
     "workspace": str(Path.cwd()),
+    "workspaces": {},  # Optional named repos, e.g. {"backend": "~/projects/backend"}
     "tasks_dir": str(DEFAULT_DATA_DIR / "tasks"),
     "state_db": str(DEFAULT_DB_PATH),
     "locale": "en",  # "en" | "zh"
@@ -155,6 +157,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "max_inline_images": 4,
     "large_file_hook": "",  # Optional shell command receiving file path as $1, printing URL to stdout
     "large_file_ttl_hours": 72,
+    "include_git_diff": True,
+    "git_diff_max_lines": 120,
     "extra_system_prompt": "",
     "safety_guardrails": True,
 }
@@ -204,6 +208,16 @@ def load_config(
     for pkey in ("workspace", "tasks_dir", "state_db"):
         if cfg.get(pkey):
             cfg[pkey] = str(Path(str(cfg[pkey])).expanduser())
+
+    raw_workspaces = cfg.get("workspaces") or {}
+    if isinstance(raw_workspaces, dict):
+        cfg["workspaces"] = {
+            str(k).strip().lower(): str(Path(str(v)).expanduser())
+            for k, v in raw_workspaces.items()
+            if str(k).strip() and str(v).strip()
+        }
+    else:
+        cfg["workspaces"] = {}
 
     cfg["_config_path"] = str(path)
     cfg["_resolved_password"] = resolve_secret(str(cfg.get("password") or ""))

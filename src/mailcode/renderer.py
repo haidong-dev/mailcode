@@ -499,6 +499,94 @@ def markdown_body_to_html(md_text: str, *, locale: str = "en") -> str:
     return "\n".join(blocks)
 
 
+def _render_git_diff_card(git_diff: Dict[str, Any], locale: str = "en") -> str:
+    """Render a GitHub-style red/green inline-styled Git Diff review card."""
+    files_count = int(git_diff.get("files_count", 0))
+    insertions = int(git_diff.get("insertions", 0))
+    deletions = int(git_diff.get("deletions", 0))
+    diff_lines = git_diff.get("diff_lines") or []
+    new_files = git_diff.get("new_files") or []
+    truncated = bool(git_diff.get("truncated", False))
+    total_lines = int(git_diff.get("total_lines", len(diff_lines)))
+
+    rendered_rows: List[str] = []
+    for raw_line in diff_lines:
+        escaped = html.escape(raw_line) if raw_line else "&nbsp;"
+        if raw_line.startswith("diff --git "):
+            rendered_rows.append(
+                f'<div style="background:#F1F5F9;color:#0F172A;font-weight:700;'
+                f'padding:4px 10px;border-top:1px solid #E2E8F0;border-bottom:1px solid #E2E8F0;">'
+                f"{escaped}</div>"
+            )
+        elif raw_line.startswith(("+++", "---", "index ", "new file", "deleted file")):
+            rendered_rows.append(
+                f'<div style="color:#64748B;padding:1px 10px;">{escaped}</div>'
+            )
+        elif raw_line.startswith("@@"):
+            rendered_rows.append(
+                f'<div style="background:#EFF6FF;color:#1D4ED8;padding:2px 10px;">{escaped}</div>'
+            )
+        elif raw_line.startswith("+"):
+            rendered_rows.append(
+                f'<div style="background:#ECFDF5;color:#166534;padding:1px 10px;">{escaped}</div>'
+            )
+        elif raw_line.startswith("-"):
+            rendered_rows.append(
+                f'<div style="background:#FEF2F2;color:#991B1B;padding:1px 10px;">{escaped}</div>'
+            )
+        else:
+            rendered_rows.append(
+                f'<div style="color:#334155;padding:1px 10px;">{escaped}</div>'
+            )
+
+    diff_box = ""
+    if rendered_rows:
+        diff_box = (
+            f'<div style="margin-top:10px;border:1px solid #E2E8F0;border-radius:8px;'
+            f'overflow-x:auto;-webkit-overflow-scrolling:touch;background:#FFFFFF;'
+            f'font-family:{FONT_MONO};font-size:12px;line-height:1.55;white-space:pre;">'
+            f"{''.join(rendered_rows)}</div>"
+        )
+
+    new_files_html = ""
+    if new_files:
+        pills = " ".join(
+            f'<span style="display:inline-block;margin:3px 4px 0 0;padding:2px 7px;'
+            f'background:#ECFDF5;color:#047857;border:1px solid #A7F3D0;border-radius:5px;'
+            f'font-family:{FONT_MONO};font-size:11.5px;">+ {html.escape(str(nf))}</span>'
+            for nf in new_files[:12]
+        )
+        new_files_html = (
+            f'<div style="margin-top:10px;font-size:12px;color:#475569;">'
+            f'<strong>{html.escape(t(locale, "git_diff_new_files"))}:</strong><br>{pills}</div>'
+        )
+
+    trunc_html = ""
+    if truncated:
+        trunc_html = (
+            f'<div style="margin-top:8px;font-size:11.5px;color:#64748B;">'
+            f'{html.escape(t(locale, "git_diff_truncated", shown=len(diff_lines), total=total_lines))}'
+            "</div>"
+        )
+
+    return (
+        '<div style="margin-top:20px;padding:14px 16px;background:#F8FAFC;'
+        'border:1px solid #E2E8F0;border-radius:12px;">'
+        '<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0">'
+        "<tr>"
+        f'<td align="left" style="font-size:12.5px;font-weight:700;color:#0F172A;">'
+        f'{html.escape(t(locale, "git_diff_title"))} '
+        f'<span style="font-weight:500;color:#64748B;">· {html.escape(t(locale, "git_diff_files", count=files_count))}</span></td>'
+        '<td align="right" style="white-space:nowrap;">'
+        f'<span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#ECFDF5;'
+        f'color:#047857;border:1px solid #A7F3D0;font-family:{FONT_MONO};font-size:11.5px;font-weight:700;">+{insertions}</span>'
+        f' <span style="display:inline-block;padding:1px 7px;border-radius:999px;background:#FEF2F2;'
+        f'color:#B91C1C;border:1px solid #FECACA;font-family:{FONT_MONO};font-size:11.5px;font-weight:700;">-{deletions}</span>'
+        "</td></tr></table>"
+        f"{diff_box}{new_files_html}{trunc_html}</div>"
+    )
+
+
 def render_email_html(
     body_md: str,
     *,
@@ -509,6 +597,7 @@ def render_email_html(
     model_label: str = "",
     duration_seconds: Optional[float] = None,
     brand_name: str = "MailCode Agent",
+    git_diff: Optional[Dict[str, Any]] = None,
     attachments: Optional[Sequence[Dict[str, Any]]] = None,
     inline_images: Optional[Sequence[Dict[str, Any]]] = None,
     links: Optional[Sequence[Dict[str, Any]]] = None,
@@ -558,6 +647,8 @@ def render_email_html(
         )
 
     extras_parts: List[str] = []
+    if git_diff:
+        extras_parts.append(_render_git_diff_card(git_diff, locale=locale))
     if inline_images:
         img_cards: List[str] = []
         for img in inline_images:

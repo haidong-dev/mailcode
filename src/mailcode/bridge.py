@@ -21,9 +21,16 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
+from mailcode.git_diff import capture_git_snapshot, collect_git_diff
 from mailcode.i18n import t
 from mailcode.mailer import send_email
-from mailcode.mime_utils import decode_mime_header, extract_body_and_attachments, format_size
+from mailcode.mime_utils import (
+    decode_mime_header,
+    extract_body_and_attachments,
+    extract_plus_tag,
+    format_size,
+    verify_email_auth,
+)
 from mailcode.providers import PROVIDER_ALIASES, RunRequest, create_provider
 from mailcode.providers.base import terminate_process_group
 from mailcode.state import StateStore, ThreadRef
@@ -40,6 +47,8 @@ class TaskDirectives:
     model_id: str
     mode: str  # "auto" | "plan"
     display_label: str
+    workspace_key: Optional[str] = None
+    workspace_path: str = ""
 
 
 @dataclass
@@ -63,12 +72,15 @@ def parse_directives(
     cfg: Dict[str, Any],
     *,
     inherited_provider: Optional[str] = None,
+    inherited_workspace: Optional[str] = None,
+    plus_tag: Optional[str] = None,
 ) -> TaskDirectives:
     """
-    Parse optional bracket tags from the email subject:
-      - Provider switch: [claude], [codex], [opencode], [gemini], [agy], [custom]
-      - Execution mode:  [plan], [readonly], [只读]
-      - Model override:  [model:opus] or configured alias like [fast], [sonnet], [opus]
+    Parse optional routing directives from plus-addressing & email subject bracket tags:
+      - Workspace switch: `agent+backend@domain.com` or `[repo:backend]` / `[ws:backend]`
+      - Provider switch:  `[claude]`, `[codex]`, `[opencode]`, `[gemini]`, `[agy]`, `[custom]`
+      - Execution mode:   `[plan]`, `[readonly]`, `[只读]`
+      - Model override:   `[model:opus]` or configured alias like `[fast]`, `[sonnet]`, `[opus]`
     """
     locale = str(cfg.get("locale") or "en")
     provider_name = inherited_provider or str(cfg.get("default_provider") or "claude").strip().lower()
@@ -77,6 +89,20 @@ def parse_directives(
     mode = str(cfg.get("default_mode") or "auto").strip().lower()
     if mode not in ("auto", "plan"):
         mode = "auto"
+
+    workspaces_map: Dict[str, str] = {
+        str(k).strip().lower(): str(v)
+        for k, v in (cfg.get("workspaces") or {}).items()
+        if str(k).strip() and str(v).strip()
+    }
+    workspace_key: Optional[str] = inherited_workspace if (inherited_workspace in workspaces_map) else None
+
+    if plus_tag:
+        pt = plus_tag.strip().lower()
+        if pt in workspaces_map:
+            workspace_key = pt
+        elif pt in PROVIDER_ALIASES:
+            provider_name = PROVIDER_ALIASES[pt]
 
     aliases_raw = cfg.get("model_aliases") or {}
     model_aliases = {str(k).strip().lower(): str(v).strip() for k, v in aliases_raw.items() if str(v).strip()}
@@ -89,6 +115,12 @@ def parse_directives(
 
         if bracketed in PLAN_MODE_TAGS:
             mode = "plan"
+            continue
+
+        if low.startswith(("repo:", "ws:")):
+            ws_candidate = low.split(":", 1)[1].strip()
+            if ws_candidate in workspaces_map:
+                workspace_key = ws_candidate
             continue
 
         if low.startswith("model:"):
@@ -107,7 +139,11 @@ def parse_directives(
             model_tag_display = raw_tag
             continue
 
+    workspace_path = workspaces_map[workspace_key] if workspace_key else str(cfg["workspace"])
+
     label_parts = [provider_name]
+    if workspace_key:
+        label_parts.append(workspace_key)
     if model_tag_display or model_id:
         label_parts.append(model_tag_display or model_id)
     if mode == "plan":
@@ -118,6 +154,8 @@ def parse_directives(
         model_id=model_id,
         mode=mode,
         display_label=" · ".join(label_parts),
+        workspace_key=workspace_key,
+        workspace_path=workspace_path,
     )
 
 
@@ -401,6 +439,19 @@ class MailCodeBridge:
             self.store.mark_message(message_id, sender_addr, subject, None, None, "IGNORED_UNAUTHORIZED")
             return
 
+        auth_req = str(self.cfg.get("require_auth_pass") or "none")
+        auth_ok, auth_detail = verify_email_auth(msg, auth_req)
+        if not auth_ok:
+            log.warning(
+                "Rejected email failing auth check (%s) from %s | Subject: %s | MsgID: %s",
+                auth_detail,
+                sender_addr,
+                subject,
+                message_id,
+            )
+            self.store.mark_message(message_id, sender_addr, subject, None, None, "IGNORED_FAILED_AUTH")
+            return
+
         in_reply_to = (msg.get("In-Reply-To") or "").strip()
         references = (msg.get("References") or "").strip()
 
@@ -434,17 +485,20 @@ class MailCodeBridge:
             (outbound_ctx_obj.subject, outbound_ctx_obj.body_excerpt) if outbound_ctx_obj else None
         )
 
+        plus_tag = extract_plus_tag(msg, str(self.cfg["email"]))
         directives = parse_directives(
             subject,
             self.cfg,
             inherited_provider=thread_ref.provider if thread_ref else None,
+            inherited_workspace=thread_ref.workspace_key if thread_ref else None,
+            plus_tag=plus_tag,
         )
 
-        # If user explicitly switched provider mid-thread via subject tag, start a fresh session on that provider
+        # Start a fresh session if user switched provider or workspace mid-thread
+        same_provider = bool(thread_ref and thread_ref.provider == directives.provider_name)
+        same_workspace = bool(thread_ref and thread_ref.workspace_key == directives.workspace_key)
         resume_session_id = (
-            thread_ref.session_id
-            if (thread_ref and thread_ref.provider == directives.provider_name)
-            else None
+            thread_ref.session_id if (same_provider and same_workspace) else None
         )
 
         lock_key = resume_session_id or message_id
@@ -469,10 +523,11 @@ class MailCodeBridge:
                 self._running_tasks[task_id] = task_handle
 
             log.info(
-                "Processing email from %s | Subject: %s | Provider: %s | Session: %s | Mode: %s | Attachments: %d",
+                "Processing email from %s | Subject: %s | Provider: %s | Workspace: %s | Session: %s | Mode: %s | Attachments: %d",
                 sender_addr,
                 subject,
                 directives.provider_name,
+                directives.workspace_key or "default",
                 resume_session_id or "NEW",
                 directives.mode,
                 len(attachments),
@@ -534,12 +589,15 @@ class MailCodeBridge:
             def _is_cancelled() -> bool:
                 return task_handle.cancel_requested
 
+            include_diff = bool(self.cfg.get("include_git_diff", True))
+            git_before = capture_git_snapshot(directives.workspace_path) if include_diff else None
+
             try:
                 provider = create_provider(directives.provider_name, self.cfg)
                 result = provider.run(
                     RunRequest(
                         prompt=prompt,
-                        workspace=str(self.cfg["workspace"]),
+                        workspace=directives.workspace_path,
                         outbox_dir=outbox_dir,
                         session_id=resume_session_id,
                         model=directives.model_id,
@@ -583,6 +641,14 @@ class MailCodeBridge:
                 p for p in outbox_dir.rglob("*") if p.is_file() and not p.name.startswith(".")
             )
 
+            git_diff_data = None
+            if include_diff and git_before is not None:
+                git_diff_data = collect_git_diff(
+                    directives.workspace_path,
+                    git_before,
+                    max_lines=int(self.cfg.get("git_diff_max_lines", 120)),
+                )
+
             try:
                 reply_msg_id, _, _, _ = send_email(
                     self.cfg,
@@ -596,14 +662,23 @@ class MailCodeBridge:
                     ok=result.ok,
                     model_label=directives.display_label,
                     duration_seconds=result.duration_seconds,
+                    git_diff=git_diff_data,
                     outbox_files=outbox_files,
                 )
                 if result.session_id:
                     self.store.record_thread(
-                        message_id, directives.provider_name, result.session_id, subject
+                        message_id,
+                        directives.provider_name,
+                        result.session_id,
+                        subject,
+                        workspace_key=directives.workspace_key,
                     )
                     self.store.record_thread(
-                        reply_msg_id, directives.provider_name, result.session_id, subject
+                        reply_msg_id,
+                        directives.provider_name,
+                        result.session_id,
+                        subject,
+                        workspace_key=directives.workspace_key,
                     )
                 self.store.mark_message(
                     message_id,

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mailcode"
-version = "0.1.0"
+version = "0.2.0"
 description = "Control Claude Code, Codex, OpenCode, Gemini CLI, and any coding agent over email with IMAP IDLE, threaded sessions, attachments, and zero dependencies."
 readme = "README.md"
 license = {text = "MIT"}

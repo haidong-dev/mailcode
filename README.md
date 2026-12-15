@@ -105,17 +105,22 @@ mailcode install-service --write
 
 ## Power Features
 
-### Subject Tag Routing
+### Multi-Workspace & Subject Tag Routing
 
-Control provider, model, or safety mode right from the email subject line:
+Route across multiple local repositories, coding agents, models, or safety modes directly from the recipient address or subject line:
 
-| Example Subject | Effect |
+| Example Email | Effect |
 | :--- | :--- |
-| `Summarize today's git commits` | Uses `default_provider` in `default_mode` |
+| `To: agent+backend@domain.com` | Routes to `workspaces.backend` via standard email `+tag` subaddressing (and remembers it on follow-up replies) |
+| `[repo:ios] [claude] Fix navigation bar` | Routes to `workspaces.ios` using Claude Code |
 | `[codex] Add unit tests for auth.py` | Routes to OpenAI Codex CLI |
 | `[claude] [plan] Audit database schema` | Uses Claude Code in **read-only plan mode** (no edits) |
 | `[claude] [model:opus] Deep architecture review` | Passes `--model opus` explicitly |
 | `[fast] Quick check on CI failure` | Resolves `fast` via `model_aliases` in `config.json` |
+
+### Inline Git Diff Review Cards
+
+When your workspace is a Git repository and the agent edits or commits files during a turn, MailCode automatically attaches a compact, GitHub-style **red/green `git diff` card** (changed file count, `+insertions`/`-deletions`, and colorized hunks) right inside the HTML reply email — so you can inspect code changes from your phone before replying `commit and push`. Controlled via `include_git_diff: true` (default) and `git_diff_max_lines`.
 
 ### Zero-Quota Control Commands
 
@@ -160,7 +165,10 @@ See [`config.example.json`](config.example.json) for a full template. Key option
 | `password` | App password, or `"env:MAILCODE_PASSWORD"` to read from an environment variable |
 | `smtp_security` | `"ssl"` (port 465), `"starttls"` (port 587), or `"none"` |
 | `allowed_senders` | **Strict whitelist.** Emails from any other address are ignored and logged. |
-| `workspace` | Working directory passed to CLI coding agents |
+| `require_auth_pass` | `"none"` (default), `"dmarc"`, `"dkim"`, `"spf"`, or `"dkim,dmarc"` — enforces RFC 8601 `Authentication-Results` checks to block spoofed `From:` headers |
+| `workspace` | Default working directory passed to CLI coding agents |
+| `workspaces` | Optional map of named repositories (`{"backend": "~/projects/backend"}`) routed via `agent+backend@domain.com` or `[repo:backend]` |
+| `include_git_diff` | Embeds colorized `git diff` review cards when the agent modifies a Git workspace (`true` by default) |
 | `locale` | `"en"` (default) or `"zh"` for localized email cards & system notices |
 | `default_provider` | `"claude"`, `"codex"`, `"opencode"`, `"gemini"`, `"agy"`, or `"custom"` |
 | `large_file_hook` | Optional command to upload files exceeding `max_attach_mb` and return a URL |
@@ -186,7 +194,7 @@ Because MailCode executes local CLI coding agents on your machine, treat securit
 
 1. **Dedicated mailbox recommended:** Create a separate inbox/alias for the agent (e.g. `agent@yourdomain.com`) rather than pointing MailCode at your primary personal inbox.
 2. **Strict sender allowlist:** Only exact addresses in `allowed_senders` are processed. All other senders are dropped immediately.
-3. **Email spoofing note:** Standard `From:` headers can be spoofed unless your mail provider enforces SPF/DKIM/DMARC rejection. Use a provider that rejects unauthenticated mail (Gmail, Fastmail, iCloud, properly configured custom domains) and prefer `[plan]` read-only mode when experimenting.
+3. **Anti-spoofing (`require_auth_pass`):** Standard `From:` headers can be spoofed unless authenticated. Set `"require_auth_pass": "dmarc"` (or `"dkim,dmarc"`) in `config.json` so MailCode verifies `Authentication-Results` / `ARC-Authentication-Results` headers written by your receiving mail server and rejects unauthenticated messages automatically.
 4. **Loop protection:** Outbound emails carry `X-MailCode-Bridge: 1`; inbound `Auto-Submitted` vacation/bounce messages are ignored.
 5. **Secret hygiene:** `mailcode init` writes `config.json` with `0600` permissions, and `"password": "env:MAILCODE_PASSWORD"` avoids storing credentials on disk altogether.
 6. **Human-in-the-loop guardrails:** Enabled by default (`safety_guardrails: true`) so agents draft external communications or destructive operations and wait for your explicit email reply before acting.

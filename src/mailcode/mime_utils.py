@@ -4,11 +4,74 @@ from __future__ import annotations
 
 import email.header
 import email.message
+import email.utils
 import html
 import mimetypes
 import re
 from pathlib import Path
 from typing import List, Optional, Tuple
+
+
+def extract_plus_tag(msg: email.message.Message, bot_email: str) -> Optional[str]:
+    """
+    Extract subaddressing `+tag` directed to the agent mailbox, e.g.
+    `agent+backend@example.com` -> `"backend"`.
+    Checks Delivered-To, X-Original-To, Envelope-To, To, and Cc headers.
+    """
+    bot_clean = (bot_email or "").strip().lower()
+    if "@" not in bot_clean:
+        return None
+    bot_local, bot_domain = bot_clean.split("@", 1)
+    bot_base = bot_local.split("+", 1)[0]
+
+    header_values: List[str] = []
+    for hdr in ("Delivered-To", "X-Original-To", "Envelope-To", "To", "Cc"):
+        header_values.extend(msg.get_all(hdr) or [])
+
+    for _, addr in email.utils.getaddresses(header_values):
+        low = (addr or "").strip().lower()
+        if "@" not in low:
+            continue
+        local, domain = low.split("@", 1)
+        if domain != bot_domain or "+" not in local:
+            continue
+        base, tag = local.split("+", 1)
+        if base == bot_base and tag.strip():
+            return tag.strip()
+    return None
+
+
+def verify_email_auth(msg: email.message.Message, requirement: str) -> Tuple[bool, str]:
+    """
+    Verify RFC 8601 Authentication-Results / ARC-Authentication-Results headers.
+    `requirement` can be "none", "dmarc", "dkim", "spf", or comma-separated (e.g. "dkim,dmarc").
+    Returns (passed, detail_message).
+    """
+    req_raw = (requirement or "none").strip().lower()
+    if not req_raw or req_raw == "none":
+        return True, ""
+
+    required_checks = [
+        item.strip() for item in req_raw.split(",") if item.strip() in ("dmarc", "dkim", "spf")
+    ]
+    if not required_checks:
+        return True, ""
+
+    auth_headers = (msg.get_all("Authentication-Results") or []) + (
+        msg.get_all("ARC-Authentication-Results") or []
+    )
+    if not auth_headers:
+        return False, f"missing Authentication-Results header (required: {','.join(required_checks)})"
+
+    combined = " ; ".join(re.sub(r"\s+", " ", str(h)) for h in auth_headers).lower()
+    missing: List[str] = []
+    for check in required_checks:
+        if not re.search(rf"\b{check}\s*=\s*pass\b", combined):
+            missing.append(check)
+
+    if missing:
+        return False, f"failed {', '.join(missing)}=pass in Authentication-Results"
+    return True, "ok"
 
 
 def format_size(num: int) -> str:

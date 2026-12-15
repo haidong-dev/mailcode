@@ -15,6 +15,7 @@ from typing import List, Optional, Tuple
 class ThreadRef:
     provider: str
     session_id: str
+    workspace_key: Optional[str] = None
 
 
 @dataclass(frozen=True)
@@ -59,10 +60,18 @@ class StateStore:
                     provider TEXT NOT NULL,
                     session_id TEXT NOT NULL,
                     subject TEXT,
+                    workspace_key TEXT,
                     created_at TEXT
                 )
                 """
             )
+            # Smooth schema migration for v0.1.0 SQLite databases
+            cols = {
+                row[1]
+                for row in self._conn.execute("PRAGMA table_info(thread_map)").fetchall()
+            }
+            if "workspace_key" not in cols:
+                self._conn.execute("ALTER TABLE thread_map ADD COLUMN workspace_key TEXT")
             self._conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS outbound_context (
@@ -108,7 +117,12 @@ class StateStore:
             self._conn.commit()
 
     def record_thread(
-        self, message_id: str, provider: str, session_id: str, subject: str
+        self,
+        message_id: str,
+        provider: str,
+        session_id: str,
+        subject: str,
+        workspace_key: Optional[str] = None,
     ) -> None:
         if not message_id or not session_id:
             return
@@ -117,10 +131,17 @@ class StateStore:
             self._conn.execute(
                 """
                 INSERT OR REPLACE INTO thread_map
-                (message_id, provider, session_id, subject, created_at)
-                VALUES (?, ?, ?, ?, ?)
+                (message_id, provider, session_id, subject, workspace_key, created_at)
+                VALUES (?, ?, ?, ?, ?, ?)
                 """,
-                (message_id.strip(), provider.strip(), session_id.strip(), subject, now),
+                (
+                    message_id.strip(),
+                    provider.strip(),
+                    session_id.strip(),
+                    subject,
+                    workspace_key.strip() if workspace_key else None,
+                    now,
+                ),
             )
             self._conn.commit()
 
@@ -162,13 +183,14 @@ class StateStore:
         with self._lock:
             for mid in candidates:
                 row = self._conn.execute(
-                    "SELECT provider, session_id FROM thread_map WHERE message_id = ?",
+                    "SELECT provider, session_id, workspace_key FROM thread_map WHERE message_id = ?",
                     (mid,),
                 ).fetchone()
                 if row and row[1]:
                     return ThreadRef(
                         provider=str(row[0] or default_provider),
                         session_id=str(row[1]),
+                        workspace_key=str(row[2]) if row[2] else None,
                     )
 
         m = SESSION_MARKER_RE.search(body_text or "")

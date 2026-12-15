@@ -78,10 +78,12 @@ mailcode install-service --write
 
 ## 实用玩法
 
-- **标题标签随时切换引擎/模型/只读模式**：
+- **多项目子地址 & 标题标签路由**：
+  - 在 `config.json` 配置 `workspaces`（如 `{"backend": "~/projects/backend", "ios": "~/projects/ios"}`）后，直接发邮件到 **`agent+backend@yourdomain.com`** 或标题写 **`[repo:backend]`**，自动切到对应代码库执行，后续回复自动记住该仓库；
   - `[codex] 给 auth.py 补单元测试`
   - `[claude] [plan] 帮我审计数据库迁移风险`（只读规划，不改代码）
   - `[claude] [model:opus] 深度重构方案`
+- **邮件内嵌红绿着色 `git diff` 审阅卡片**：Agent 修改或提交代码后，回信自动附带 GitHub 风格的红绿高亮 Diff 摘要（增删行数与核心变更），在手机邮箱里看完直接回复「确认提交并推送」。
 - **零额度控制指令**（不消耗 AI 配额、不阻塞任务锁）：
   - 回复 `/status`（或 `状态`）：查看当前运行中的任务表和最近处理记录。
   - 回复 `/stop`（或 `取消`）：立即向当前线程的 Agent 进程组发送中止信号。
@@ -98,7 +100,7 @@ mailcode install-service --write
 ## 安全建议
 
 1. 建议为 Agent 分配独立专用邮箱或子别名，不要直接接管个人主收件箱。
-2. 严格配置 `allowed_senders` 白名单，仅允许可信发件人触发任务；推荐使用强制校验 SPF/DKIM/DMARC 的邮箱服务商。
+2. 严格配置 `allowed_senders` 白名单，并建议在生产环境开启 **`"require_auth_pass": "dmarc"`**（或 `"dkim,dmarc"`），自动校验收信服务器写入的 `Authentication-Results` 头部，直接拦截伪造发件人邮件。
 3. 生产环境推荐配置 `"password": "env:MAILCODE_PASSWORD"`，避免密码落盘。
 4. 默认开启 `safety_guardrails: true`，涉及对外发信、公开发布或高危删除时先出草稿等你回复确认。
 
