@@ -8,6 +8,10 @@
 
 [English](README.md) · [简体中文](README_ZH.md)
 
+<br>
+
+<img src="docs/assets/preview.png" alt="MailCode 桌面端与手机端邮件卡片实景预览" width="100%" />
+
 </div>
 
 ---

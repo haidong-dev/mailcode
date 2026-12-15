@@ -13,6 +13,10 @@ Zero third-party dependencies · IMAP IDLE real-time push (1–2s) · Threaded m
 
 [English](README.md) · [简体中文](README_ZH.md)
 
+<br>
+
+<img src="docs/assets/preview.png" alt="MailCode desktop and mobile email card preview" width="100%" />
+
 </div>
 
 ---
