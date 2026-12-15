@@ -1,0 +1,64 @@
+{
+  "email": "agent@example.com",
+  "display_name": "MailCode Agent",
+  "password": "env:MAILCODE_PASSWORD",
+  "imap_host": "imap.gmail.com",
+  "imap_port": 993,
+  "imap_folder": "INBOX",
+  "smtp_host": "smtp.gmail.com",
+  "smtp_port": 465,
+  "smtp_security": "ssl",
+  "allowed_senders": [
+    "you@example.com"
+  ],
+  "workspace": "~/projects/my-repo",
+  "locale": "en",
+  "default_provider": "claude",
+  "default_model": "",
+  "default_mode": "auto",
+  "providers": {
+    "claude": {
+      "bin": "claude",
+      "permission_mode": "acceptEdits",
+      "extra_args": []
+    },
+    "codex": {
+      "bin": "codex",
+      "sandbox": "workspace-write",
+      "extra_args": []
+    },
+    "opencode": {
+      "bin": "opencode",
+      "auto_approve": true,
+      "extra_args": []
+    },
+    "gemini": {
+      "bin": "gemini",
+      "approval_mode": "auto_edit",
+      "extra_args": []
+    },
+    "agy": {
+      "bin": "agy",
+      "mode": "auto",
+      "extra_args": []
+    },
+    "custom": {
+      "command": [],
+      "resume_command": [],
+      "output_format": "text"
+    }
+  },
+  "model_aliases": {
+    "fast": "haiku",
+    "sonnet": "sonnet",
+    "opus": "opus"
+  },
+  "agent_timeout_seconds": 1800,
+  "use_imap_idle": true,
+  "imap_idle_renew_seconds": 600,
+  "max_workers": 3,
+  "smart_ack_delay_seconds": 45,
+  "max_attach_mb": 20,
+  "large_file_hook": "",
+  "safety_guardrails": true
+}

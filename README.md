@@ -1,0 +1,203 @@
+<div align="center">
+
+# MailCode
+
+**Control Claude Code, Codex, OpenCode, Gemini CLI, and any local coding agent over Email.**
+
+Zero third-party dependencies · IMAP IDLE real-time push (1–2s) · Threaded multi-turn sessions · Bidirectional attachments · Mobile-first HTML cards
+
+[![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![Dependencies: 0](https://img.shields.io/badge/dependencies-0-10B981)](#architecture)
+[![License: MIT](https://img.shields.io/badge/license-MIT-2563EB)](LICENSE)
+[![CI](https://github.com/haidong-dev/mailcode/actions/workflows/ci.yml/badge.svg)](https://github.com/haidong-dev/mailcode/actions)
+
+[English](README.md) · [简体中文](README_ZH.md)
+
+</div>
+
+---
+
+## Why Email?
+
+Everyone is building Telegram, Discord, and Slack bots to control local coding agents away from their desk. **Email already solves the hardest parts for free:**
+
+- **Zero extra apps & zero cloud relays** — works from Apple Mail, Gmail, Fastmail, Outlook, Thunderbird, or any phone out of the box.
+- **Native multi-threading** — every email thread maps 1:1 to a persistent agent session via standard RFC 5322 `In-Reply-To` / `References` headers. Reply to continue; start a new email for a clean session.
+- **Forward real context effortlessly** — forward a bug report, invoice, screenshot, or PDF straight to your agent mailbox. MailCode preserves full forwarded content on new threads and strips quoted noise only on follow-up replies.
+- **Long-form readability & real deliverables** — Markdown responses (tables, fenced code blocks, GitHub Alerts, task checklists) render into crisp mobile-first HTML cards, with generated images previewed inline and artifacts attached automatically.
+- **Reply to cron reports to investigate** — pair with `mailcode send` so any nightly build report or server alert can be replied to directly to kick off an AI investigation with full context.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+    U["Any Email Client\n(iOS Mail / Gmail / Outlook)"] -->|SMTP| M["Dedicated Mailbox\n(IMAP IDLE 1-2s)"]
+    M -->|IMAP IDLE| B["MailCode Daemon\n(Pure Python stdlib)"]
+    B -->|Route & Resume| P["CLI Coding Agent\nClaude / Codex / OpenCode / Gemini / agy / Custom"]
+    P -->|Outbox Artifacts + Markdown| B
+    B -->|HTML Card + Attachments\nRFC 5322 Threading| M
+    M --> U
+    S["Cron / Scripts\n(mailcode send)"] -->|Outbound + SQLite Context| M
+```
+
+**Zero external dependencies:** The entire daemon, IMAP IDLE client, SQLite WAL state engine, MIME parser, and Markdown-to-HTML card renderer are built strictly on the Python 3.10+ standard library.
+
+---
+
+## Supported Coding Agents
+
+| Provider Tag | CLI Tool | Session Resume | Read-Only / Plan Mode | Attachments |
+| :--- | :--- | :---: | :---: | :--- |
+| `[claude]` | **Claude Code** (`claude`) | `--resume <id>` | `--permission-mode plan` | Saved to task dir |
+| `[codex]` | **OpenAI Codex CLI** (`codex`) | `exec resume <id>` | `-s read-only` | Images via `-i` + task dir |
+| `[opencode]` | **OpenCode** (`opencode`) | `-s <id>` | `--agent plan` | Files via `-f` + task dir |
+| `[gemini]` | **Gemini CLI** (`gemini`) | `-r <id>` | `--approval-mode plan` | Saved to task dir |
+| `[agy]` | **Antigravity CLI** (`agy`) | `--resume <id>` | `--mode plan` | Saved to task dir |
+| `[custom]` | **Any CLI** (Aider, Goose, Ollama, scripts) | Configurable `resume_command` | Passed via `{mode}` | Saved to task dir |
+
+> Once a thread starts with a provider (e.g., `[codex] Refactor parser`), MailCode remembers the provider in SQLite. Your follow-up replies do **not** need the tag again.
+
+---
+
+## Quick Start (3 Minutes)
+
+### 1. Install
+
+```bash
+git clone https://github.com/haidong-dev/mailcode.git
+cd mailcode
+pip install -e .
+```
+
+*(Or with `pipx install .` / `uv tool install .` — requires Python 3.10+, installs zero third-party packages.)*
+
+### 2. Run the Interactive Setup Wizard
+
+```bash
+mailcode init
+```
+
+The wizard includes built-in presets for **Gmail (App Password)**, **Fastmail**, **iCloud Mail**, **Outlook/Office 365**, **QQ Mail**, **Aliyun Mail**, and **Custom IMAP/SMTP** (Proton Bridge, Mailcow, Stalwart, Dovecot). It automatically detects installed agent CLIs on your machine and tests both IMAP (including IDLE capability) and SMTP login before writing `~/.config/mailcode/config.json` with `chmod 600`.
+
+### 3. Verify & Run
+
+```bash
+mailcode doctor   # Verify config, IMAP IDLE, SMTP, workspace & detected agents
+mailcode run      # Start the real-time IMAP IDLE daemon
+```
+
+Now send an email from your whitelisted address to your agent mailbox!
+
+### 4. Keep It Running in the Background
+
+```bash
+# macOS (LaunchAgent) or Linux (systemd --user)
+mailcode install-service --write
+```
+
+---
+
+## Power Features
+
+### Subject Tag Routing
+
+Control provider, model, or safety mode right from the email subject line:
+
+| Example Subject | Effect |
+| :--- | :--- |
+| `Summarize today's git commits` | Uses `default_provider` in `default_mode` |
+| `[codex] Add unit tests for auth.py` | Routes to OpenAI Codex CLI |
+| `[claude] [plan] Audit database schema` | Uses Claude Code in **read-only plan mode** (no edits) |
+| `[claude] [model:opus] Deep architecture review` | Passes `--model opus` explicitly |
+| `[fast] Quick check on CI failure` | Resolves `fast` via `model_aliases` in `config.json` |
+
+### Zero-Quota Control Commands
+
+Reply with a single command (no AI tokens consumed, bypasses conversation locks):
+
+- `/status` — Replies with a table of currently running tasks (elapsed time, provider/model) plus recent job history.
+- `/stop` — Immediately sends `SIGTERM` (then `SIGKILL`) to the active agent process group for that thread.
+
+### Bidirectional Files & Outbox Delivery
+
+- **Inbound:** Regular attachments and pasted inline screenshots/audio/video are automatically saved to a dedicated task folder and listed in the agent's prompt.
+- **Outbound:** MailCode injects an `outbox_dir` path into the prompt. Any file the agent saves there is automatically attached to the reply email (with CID inline previews for images).
+- **Oversized files (`> max_attach_mb`):** Optionally configure `large_file_hook` in `config.json` (any shell command that accepts the file path and prints a URL, e.g. uploading to S3/R2/Tailscale/transfer.sh). If unconfigured, MailCode cleanly lists the local host path instead of failing SMTP delivery.
+
+### Smart Delayed Acknowledgements & Crash Recovery
+
+- **No noisy "Got it!" spam:** Fast tasks finish with a single clean answer. Only tasks running longer than `smart_ack_delay_seconds` (default `45s`) send a progress notice.
+- **Safe restart recovery:** If your laptop sleeps or the daemon restarts mid-task, MailCode marks the task `INTERRUPTED` and emails you a recovery notice rather than blindly re-running side-effectful commands.
+
+### Outbound Push with Instant Q&A (`mailcode send`)
+
+Use `mailcode send` in cron jobs, CI hooks, or scripts to email yourself reports or files:
+
+```bash
+# Send a Markdown digest from stdin
+./generate_daily_report.sh | mailcode send -s "Daily Metrics Digest"
+
+# Send build artifacts
+mailcode send ./dist/report.pdf ./charts/latency.png -s "Benchmark Results"
+```
+
+MailCode stores the outbound `Message-ID` and excerpt in SQLite. **Just hit Reply on that email** to ask your local coding agent follow-up questions about the report.
+
+---
+
+## Configuration Reference
+
+See [`config.example.json`](config.example.json) for a full template. Key options:
+
+| Key | Description |
+| :--- | :--- |
+| `password` | App password, or `"env:MAILCODE_PASSWORD"` to read from an environment variable |
+| `smtp_security` | `"ssl"` (port 465), `"starttls"` (port 587), or `"none"` |
+| `allowed_senders` | **Strict whitelist.** Emails from any other address are ignored and logged. |
+| `workspace` | Working directory passed to CLI coding agents |
+| `locale` | `"en"` (default) or `"zh"` for localized email cards & system notices |
+| `default_provider` | `"claude"`, `"codex"`, `"opencode"`, `"gemini"`, `"agy"`, or `"custom"` |
+| `large_file_hook` | Optional command to upload files exceeding `max_attach_mb` and return a URL |
+| `safety_guardrails` | Injects confirmation-before-high-risk-action instructions into agent prompts (`true` by default) |
+
+### Example: Using `custom` Provider (e.g. Aider or Local Script)
+
+```json
+"providers": {
+  "custom": {
+    "command": ["my-agent-cli", "--workspace", "{workspace}", "--prompt", "{prompt}"],
+    "resume_command": ["my-agent-cli", "--resume", "{session_id}", "--prompt", "{prompt}"],
+    "output_format": "text"
+  }
+}
+```
+
+---
+
+## Security Model
+
+Because MailCode executes local CLI coding agents on your machine, treat security seriously:
+
+1. **Dedicated mailbox recommended:** Create a separate inbox/alias for the agent (e.g. `agent@yourdomain.com`) rather than pointing MailCode at your primary personal inbox.
+2. **Strict sender allowlist:** Only exact addresses in `allowed_senders` are processed. All other senders are dropped immediately.
+3. **Email spoofing note:** Standard `From:` headers can be spoofed unless your mail provider enforces SPF/DKIM/DMARC rejection. Use a provider that rejects unauthenticated mail (Gmail, Fastmail, iCloud, properly configured custom domains) and prefer `[plan]` read-only mode when experimenting.
+4. **Loop protection:** Outbound emails carry `X-MailCode-Bridge: 1`; inbound `Auto-Submitted` vacation/bounce messages are ignored.
+5. **Secret hygiene:** `mailcode init` writes `config.json` with `0600` permissions, and `"password": "env:MAILCODE_PASSWORD"` avoids storing credentials on disk altogether.
+6. **Human-in-the-loop guardrails:** Enabled by default (`safety_guardrails: true`) so agents draft external communications or destructive operations and wait for your explicit email reply before acting.
+
+---
+
+## Development & Testing
+
+```bash
+pip install -e ".[dev]"
+pytest -v
+```
+
+---
+
+## License
+
+[MIT](LICENSE)

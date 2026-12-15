@@ -1,0 +1,12 @@
+services:
+  mailcode:
+    build: .
+    restart: unless-stopped
+    environment:
+      - MAILCODE_PASSWORD=${MAILCODE_PASSWORD}
+      - MAILCODE_CONFIG=/config/config.json
+    volumes:
+      - ./config.json:/config/config.json:ro
+      - ./data:/root/.local/share/mailcode
+      - ./state:/root/.config/mailcode
+      - ${WORKSPACE_DIR:-.}:/workspace

@@ -1,0 +1,105 @@
+<div align="center">
+
+# MailCode
+
+**用任意邮箱远程指挥 Claude Code、Codex、OpenCode、Gemini CLI 与任意本地 AI Coding Agent。**
+
+零第三方依赖 · IMAP IDLE 1–2 秒实时响应 · RFC 5322 多轮线程续聊 · 双向附件/内联图 · 移动端优先 HTML 卡片
+
+[English](README.md) · [简体中文](README_ZH.md)
+
+</div>
+
+---
+
+## 为什么选择 Email，而不是聊天机器人？
+
+很多开发者都在折腾 Telegram / Discord / Slack Bot 来远程操作本机的 Coding Agent，但**电子邮件天生解决了最痛的几个问题**：
+
+- **零安装、全平台原生**：iPhone 邮件、Gmail、Foxmail、Outlook、Apple Mail 打开即用，无需额外 App 或公网中转服务器。
+- **原生多线程上下文**：每封邮件线程通过标准 `In-Reply-To` / `References` 头部 1:1 绑定 Agent 会话；直接点「回复」即多轮续聊，新建邮件即开新会话。
+- **转发真实素材极其顺手**：把客户邮件、报错截图、PDF 或日志直接转发给 Agent 邮箱。MailCode 在新线程中完整保留转发全文，仅在跟进回复时自动剥离历史引用。
+- **适合长报告与文件交付**：零依赖 Markdown→HTML 渲染器把表格、代码块、GitHub Alert 提示框、任务清单排成清爽的移动端卡片；Agent 输出到 `outbox` 目录的文件自动随回信发送，图片自动附带内联预览。
+- **定时简报直接回复追问**：配合 `mailcode send`，任何定时脚本或监控发来的日报邮件，收到后直接点「回复」就能让本地 Agent 接着查日志、写修复方案。
+
+---
+
+## 支持的 Coding Agent
+
+| 邮件标题标签 | CLI 工具 | 多轮会话恢复 | 只读 / 规划模式 | 附件处理 |
+| :--- | :--- | :---: | :---: | :--- |
+| `[claude]` | **Claude Code** (`claude`) | `--resume <id>` | `--permission-mode plan` | 自动落盘供读取 |
+| `[codex]` | **OpenAI Codex CLI** (`codex`) | `exec resume <id>` | `-s read-only` | 图片透传 `-i` + 落盘 |
+| `[opencode]` | **OpenCode** (`opencode`) | `-s <id>` | `--agent plan` | 文件透传 `-f` + 落盘 |
+| `[gemini]` | **Gemini CLI** (`gemini`) | `-r <id>` | `--approval-mode plan` | 自动落盘供读取 |
+| `[agy]` | **Antigravity CLI** (`agy`) | `--resume <id>` | `--mode plan` | 自动落盘供读取 |
+| `[custom]` | **任意自定义 CLI** | 可配置 `resume_command` | 透传 `{mode}` | 自动落盘供读取 |
+
+> 只要一个邮件线程指定过某个引擎（例如 `[codex]`），MailCode 会在 SQLite 中记住该线程绑定的引擎与会话 ID，后续直接回复即可，无需重复写标签。
+
+---
+
+## 3 分钟快速上手
+
+### 1. 安装（零第三方依赖，仅需 Python 3.10+）
+
+```bash
+git clone https://github.com/haidong-dev/mailcode.git
+cd mailcode
+pip install -e .
+```
+
+### 2. 运行交互式配置向导
+
+```bash
+mailcode init
+```
+
+内置 **Gmail、Fastmail、iCloud、Outlook、QQ 邮箱、阿里企业邮箱及自定义 IMAP/SMTP** 预设，自动检测本机已安装的 CLI Agent，实测 IMAP（含 IDLE 支持检查）与 SMTP 登录后写入权限 `600` 的 `~/.config/mailcode/config.json`（也支持用 `env:MAILCODE_PASSWORD` 环境变量读取密码）。
+
+### 3. 自检与启动
+
+```bash
+mailcode doctor   # 检查配置权限、IMAP IDLE、SMTP、工作目录与本地 Agent
+mailcode run      # 启动常驻守护进程
+```
+
+### 4. 配置开机自启（macOS LaunchAgent / Linux systemd）
+
+```bash
+mailcode install-service --write
+```
+
+---
+
+## 实用玩法
+
+- **标题标签随时切换引擎/模型/只读模式**：
+  - `[codex] 给 auth.py 补单元测试`
+  - `[claude] [plan] 帮我审计数据库迁移风险`（只读规划，不改代码）
+  - `[claude] [model:opus] 深度重构方案`
+- **零额度控制指令**（不消耗 AI 配额、不阻塞任务锁）：
+  - 回复 `/status`（或 `状态`）：查看当前运行中的任务表和最近处理记录。
+  - 回复 `/stop`（或 `取消`）：立即向当前线程的 Agent 进程组发送中止信号。
+- **智能延迟回执**：45 秒内完成的任务直接回正式答复不打扰；超过 45 秒自动发一封“后台深度处理中”进度提醒。
+- **重启防重复副作用**：电脑重启或服务中断时，MailCode 不会擅自重跑上次中断的任务，而是发恢复提醒等你回复确认。
+- **命令行推送并绑定上下文**：
+  ```bash
+  mailcode send ./report.pdf -s "本周数据复盘" -b "重点关注第三页转化率变化"
+  ```
+  手机收到后直接回复这封邮件，即可让本地 Agent 基于这份简报继续分析。
+
+---
+
+## 安全建议
+
+1. 建议为 Agent 分配独立专用邮箱或子别名，不要直接接管个人主收件箱。
+2. 严格配置 `allowed_senders` 白名单，仅允许可信发件人触发任务；推荐使用强制校验 SPF/DKIM/DMARC 的邮箱服务商。
+3. 生产环境推荐配置 `"password": "env:MAILCODE_PASSWORD"`，避免密码落盘。
+4. 默认开启 `safety_guardrails: true`，涉及对外发信、公开发布或高危删除时先出草稿等你回复确认。
+
+---
+
+## 开源协议
+
+[MIT](LICENSE)

@@ -1,0 +1,60 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mailcode"
+version = "0.1.0"
+description = "Control Claude Code, Codex, OpenCode, Gemini CLI, and any coding agent over email with IMAP IDLE, threaded sessions, attachments, and zero dependencies."
+readme = "README.md"
+license = {text = "MIT"}
+requires-python = ">=3.10"
+authors = [
+  {name = "Haidong Xu"}
+]
+keywords = [
+  "ai-agent",
+  "claude-code",
+  "codex",
+  "opencode",
+  "gemini-cli",
+  "email",
+  "imap-idle",
+  "automation",
+  "cli",
+  "self-hosted",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Communications :: Email",
+  "Topic :: Software Development :: Build Tools",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+mailcode = "mailcode.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/haidong-dev/mailcode"
+Repository = "https://github.com/haidong-dev/mailcode"
+Issues = "https://github.com/haidong-dev/mailcode/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
