@@ -10,6 +10,7 @@ from typing import List, Optional
 from mailcode import __version__
 from mailcode.bridge import MailCodeBridge
 from mailcode.config import DEFAULT_CONFIG, load_config
+from mailcode.ops_cli import run_clean, run_history, run_simulate
 from mailcode.providers import create_provider, list_provider_names
 from mailcode.sender_cli import run_send
 from mailcode.setup_wizard import generate_service_file, run_doctor, run_init_wizard
@@ -70,6 +71,31 @@ def build_parser() -> argparse.ArgumentParser:
     # providers
     sub.add_parser("providers", help="List built-in coding agent providers and local availability")
 
+    # simulate (zero-mailbox local test drive)
+    p_sim = sub.add_parser(
+        "simulate",
+        help="Simulate an email task locally without configuring IMAP/SMTP (renders HTML preview)",
+    )
+    p_sim.add_argument("-s", "--subject", required=True, help="Simulated email subject (supports [claude], [repo:x], [plan], etc.)")
+    p_sim.add_argument("-b", "--body", default="", help="Simulated email body")
+    p_sim.add_argument("--to", default="", help="Simulated recipient address (e.g. agent+backend@example.com)")
+    p_sim.add_argument("--workspace", default="", help="Override default workspace directory")
+    p_sim.add_argument("--provider", default="", help="Override default provider")
+    p_sim.add_argument("--attach", action="append", default=[], help="Attach a local file (repeatable)")
+    p_sim.add_argument("--dry-run", action="store_true", help="Skip invoking the CLI agent and preview routing + HTML card")
+    p_sim.add_argument("--out", default="", help="Save rendered HTML email card to a file")
+    p_sim.add_argument("--open", action="store_true", help="Open rendered HTML email card in your browser")
+
+    # history
+    p_hist = sub.add_parser("history", help="Show recent MailCode email tasks from state.db")
+    p_hist.add_argument("-n", "--limit", type=int, default=20, help="Number of recent entries (default: 20)")
+    p_hist.add_argument("--json", action="store_true", help="Output history as JSON")
+
+    # clean
+    p_clean = sub.add_parser("clean", help="Clean old task attachment & outbox folders to reclaim disk space")
+    p_clean.add_argument("--older-than", default="30d", help="Age threshold, e.g. 30d, 7d, 12h (default: 30d)")
+    p_clean.add_argument("--dry-run", action="store_true", help="Show what would be deleted without removing files")
+
     # install-service
     p_svc = sub.add_parser(
         "install-service",
@@ -117,6 +143,29 @@ def main(argv: Optional[List[str]] = None) -> int:
             system_override=args.os,
             write_file=args.write,
         )
+
+    if args.command in ("simulate", "history", "clean"):
+        try:
+            cfg = load_config(args.config, require_auth=False)
+        except FileNotFoundError:
+            cfg = dict(DEFAULT_CONFIG)
+        if args.command == "simulate":
+            return run_simulate(
+                cfg,
+                subject=args.subject,
+                body=args.body,
+                to_addr=args.to,
+                workspace_override=args.workspace,
+                provider_override=args.provider,
+                dry_run=args.dry_run,
+                out_html=args.out,
+                open_browser=args.open,
+                attachments=args.attach,
+            )
+        if args.command == "history":
+            return run_history(cfg, limit=args.limit, as_json=args.json)
+        if args.command == "clean":
+            return run_clean(cfg, older_than=args.older_than, dry_run=args.dry_run)
 
     try:
         cfg = load_config(args.config, require_auth=True)

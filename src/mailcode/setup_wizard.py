@@ -193,13 +193,23 @@ def run_doctor(cfg: Dict[str, Any]) -> int:
     named_ws = cfg.get("workspaces") or {}
     if named_ws:
         print("Named Workspaces (+repo / [repo:name]):")
-        for key, raw_path in named_ws.items():
-            p = Path(str(raw_path))
-            if p.is_dir():
-                print(f"  - {key:12s} [OK]   {p}")
+        for key, raw_val in named_ws.items():
+            if isinstance(raw_val, dict):
+                raw_path = str(raw_val.get("path") or "")
+                ro_flag = " [read-only]" if raw_val.get("readonly") else ""
             else:
-                print(f"  - {key:12s} [FAIL] {p} (missing)")
+                raw_path = str(raw_val)
+                ro_flag = ""
+            p = Path(raw_path)
+            if p.is_dir():
+                print(f"  - {key:12s} [OK]   {p}{ro_flag}")
+            else:
+                print(f"  - {key:12s} [FAIL] {p} (missing){ro_flag}")
                 ok_all = False
+
+    voice_hook = str(cfg.get("voice_transcribe_hook") or "").strip()
+    if voice_hook:
+        print(f"Voice Hook:[OK]   {voice_hook}")
 
     allowed = cfg.get("allowed_senders") or []
     if allowed:

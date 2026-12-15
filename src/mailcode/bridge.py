@@ -21,7 +21,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from mailcode.git_diff import capture_git_snapshot, collect_git_diff
+from mailcode.git_diff import (
+    capture_git_snapshot,
+    collect_git_diff,
+    collect_working_tree_diff,
+)
 from mailcode.i18n import t
 from mailcode.mailer import send_email
 from mailcode.mime_utils import (
@@ -31,9 +35,10 @@ from mailcode.mime_utils import (
     format_size,
     verify_email_auth,
 )
-from mailcode.providers import PROVIDER_ALIASES, RunRequest, create_provider
+from mailcode.providers import PROVIDER_ALIASES, RunRequest, create_provider, list_provider_names
 from mailcode.providers.base import terminate_process_group
 from mailcode.state import StateStore, ThreadRef
+from mailcode.voice import transcribe_attachments
 
 log = logging.getLogger("mailcode.bridge")
 
@@ -49,6 +54,34 @@ class TaskDirectives:
     display_label: str
     workspace_key: Optional[str] = None
     workspace_path: str = ""
+    readonly_enforced: bool = False
+
+
+def normalize_workspaces(cfg: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    """Normalize both string and object workspace definitions into a uniform dict."""
+    raw = cfg.get("workspaces") or {}
+    out: Dict[str, Dict[str, Any]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for raw_k, raw_v in raw.items():
+        key = str(raw_k).strip().lower()
+        if not key:
+            continue
+        if isinstance(raw_v, str) and raw_v.strip():
+            out[key] = {
+                "path": str(Path(raw_v.strip()).expanduser()),
+                "readonly": False,
+                "provider": "",
+                "model": "",
+            }
+        elif isinstance(raw_v, dict) and str(raw_v.get("path") or "").strip():
+            out[key] = {
+                "path": str(Path(str(raw_v["path"]).strip()).expanduser()),
+                "readonly": bool(raw_v.get("readonly", False)),
+                "provider": str(raw_v.get("provider") or "").strip().lower(),
+                "model": str(raw_v.get("model") or "").strip(),
+            }
+    return out
 
 
 @dataclass
@@ -90,12 +123,10 @@ def parse_directives(
     if mode not in ("auto", "plan"):
         mode = "auto"
 
-    workspaces_map: Dict[str, str] = {
-        str(k).strip().lower(): str(v)
-        for k, v in (cfg.get("workspaces") or {}).items()
-        if str(k).strip() and str(v).strip()
-    }
+    workspaces_map = normalize_workspaces(cfg)
     workspace_key: Optional[str] = inherited_workspace if (inherited_workspace in workspaces_map) else None
+    explicit_provider = False
+    explicit_model_set = False
 
     if plus_tag:
         pt = plus_tag.strip().lower()
@@ -103,6 +134,7 @@ def parse_directives(
             workspace_key = pt
         elif pt in PROVIDER_ALIASES:
             provider_name = PROVIDER_ALIASES[pt]
+            explicit_provider = True
 
     aliases_raw = cfg.get("model_aliases") or {}
     model_aliases = {str(k).strip().lower(): str(v).strip() for k, v in aliases_raw.items() if str(v).strip()}
@@ -128,18 +160,34 @@ def parse_directives(
             if explicit_model:
                 model_id = explicit_model
                 model_tag_display = explicit_model
+                explicit_model_set = True
             continue
 
         if low in PROVIDER_ALIASES:
             provider_name = PROVIDER_ALIASES[low]
+            explicit_provider = True
             continue
 
         if low in model_aliases:
             model_id = model_aliases[low]
             model_tag_display = raw_tag
+            explicit_model_set = True
             continue
 
-    workspace_path = workspaces_map[workspace_key] if workspace_key else str(cfg["workspace"])
+    readonly_enforced = False
+    if workspace_key:
+        ws_policy = workspaces_map[workspace_key]
+        workspace_path = ws_policy["path"]
+        if ws_policy.get("readonly"):
+            mode = "plan"
+            readonly_enforced = True
+        if not explicit_provider and not inherited_provider and ws_policy.get("provider"):
+            ws_prov = ws_policy["provider"]
+            provider_name = PROVIDER_ALIASES.get(ws_prov, ws_prov)
+        if not explicit_model_set and ws_policy.get("model"):
+            model_id = ws_policy["model"]
+    else:
+        workspace_path = str(cfg["workspace"])
 
     label_parts = [provider_name]
     if workspace_key:
@@ -156,11 +204,12 @@ def parse_directives(
         display_label=" · ".join(label_parts),
         workspace_key=workspace_key,
         workspace_path=workspace_path,
+        readonly_enforced=readonly_enforced,
     )
 
 
 def detect_control_command(text: str) -> Optional[str]:
-    """Recognize lightweight instant commands (/status, /stop) that consume zero AI quota."""
+    """Recognize lightweight instant commands (/status, /stop, /diff, /help) that consume zero AI quota."""
     first_line = ""
     for line in (text or "").splitlines():
         s = line.strip()
@@ -172,6 +221,10 @@ def detect_control_command(text: str) -> Optional[str]:
         return "status"
     if low in ("/stop", "/cancel", "stop", "cancel", "取消", "停止", "中止"):
         return "stop"
+    if low in ("/diff", "diff", "变更", "代码变更"):
+        return "diff"
+    if low in ("/help", "help", "帮助", "指令", "命令"):
+        return "help"
     return None
 
 
@@ -184,8 +237,34 @@ def build_agent_prompt(
     is_followup: bool,
     attachments: List[Path],
     outbox_dir: Path,
+    task_dir: Optional[Path] = None,
     outbound_ctx: Optional[Tuple[str, str]] = None,
+    voice_transcripts: Optional[List[Tuple[Path, str]]] = None,
 ) -> str:
+    # Prevent OS ARG_MAX (`Errno 7: Argument list too long`) on huge forwarded emails
+    max_inline = max(2000, int(cfg.get("max_inline_prompt_chars", 16000)))
+    effective_body = user_body or ""
+    if len(effective_body) > max_inline and task_dir is not None:
+        task_dir.mkdir(parents=True, exist_ok=True)
+        body_file = task_dir / "email_body.txt"
+        body_file.write_text(effective_body, encoding="utf-8")
+        head_excerpt = effective_body[:3000].rstrip()
+        effective_body = (
+            f"{head_excerpt}\n\n"
+            f"[... Email body truncated for CLI argument safety ({len(effective_body):,} chars). "
+            f"Full unabridged email text saved to: {body_file} — read that file if you need the rest. ...]"
+        )
+
+    voice_note = ""
+    if voice_transcripts:
+        v_blocks = [
+            f"- **{p.name}**:\n  {txt}" for p, txt in voice_transcripts
+        ]
+        voice_note = (
+            "\n\n[Transcribed voice-note attachment(s)]\n"
+            + "\n".join(v_blocks)
+        )
+
     attach_note = ""
     if attachments:
         lines = "\n".join(f"- {p} ({format_size(p.stat().st_size)})" for p in attachments)
@@ -221,14 +300,14 @@ def build_agent_prompt(
     if is_followup:
         return (
             f"[Email follow-up from {sender_addr}]\n\n"
-            f"{user_body or subject}{attach_note}\n\n"
+            f"{effective_body or subject}{voice_note}{attach_note}\n\n"
             f"{guardrail}"
         )
 
     return (
         f"[New email task from {sender_addr}]\n"
         f"Subject: {subject}{outbound_note}\n\n"
-        f"{user_body or '(Empty body — infer intent from subject and attachments.)'}{attach_note}\n\n"
+        f"{effective_body or '(Empty body — infer intent from subject, voice transcript, or attachments.)'}{voice_note}{attach_note}\n\n"
         f"{guardrail}"
     )
 
@@ -389,8 +468,20 @@ class MailCodeBridge:
             model_label=t(self.locale, "stop_model_label"),
         )
         if thread_ref:
-            self.store.record_thread(message_id, thread_ref.provider, thread_ref.session_id, subject)
-            self.store.record_thread(reply_id, thread_ref.provider, thread_ref.session_id, subject)
+            self.store.record_thread(
+                message_id,
+                thread_ref.provider,
+                thread_ref.session_id,
+                subject,
+                workspace_key=thread_ref.workspace_key,
+            )
+            self.store.record_thread(
+                reply_id,
+                thread_ref.provider,
+                thread_ref.session_id,
+                subject,
+                workspace_key=thread_ref.workspace_key,
+            )
         self.store.mark_message(
             message_id,
             sender_addr,
@@ -398,6 +489,151 @@ class MailCodeBridge:
             thread_ref.provider if thread_ref else None,
             thread_ref.session_id if thread_ref else None,
             "CONTROL_STOP",
+        )
+
+    def _handle_diff_command(
+        self,
+        sender_addr: str,
+        subject: str,
+        message_id: str,
+        references: str,
+        thread_ref: Optional[ThreadRef],
+        directives: TaskDirectives,
+    ) -> None:
+        ws_label = directives.workspace_key or "default"
+        is_repo, diff_data = collect_working_tree_diff(
+            directives.workspace_path,
+            max_lines=int(self.cfg.get("git_diff_max_lines", 120)),
+        )
+        if not is_repo:
+            body = t(self.locale, "diff_not_git", workspace=ws_label)
+        elif diff_data is None:
+            body = t(self.locale, "diff_clean", workspace=ws_label)
+        else:
+            body = t(
+                self.locale,
+                "diff_header",
+                workspace=ws_label,
+                path=directives.workspace_path,
+            )
+
+        reply_id, _, _, _ = send_email(
+            self.cfg,
+            to_addr=sender_addr,
+            subject=subject,
+            body_md=body,
+            orig_message_id=message_id,
+            orig_references=references,
+            provider=thread_ref.provider if thread_ref else None,
+            session_id=thread_ref.session_id if thread_ref else None,
+            ok=True,
+            model_label=f"{t(self.locale, 'diff_model_label')} · {ws_label}",
+            git_diff=diff_data,
+        )
+        if thread_ref:
+            self.store.record_thread(
+                message_id,
+                thread_ref.provider,
+                thread_ref.session_id,
+                subject,
+                workspace_key=thread_ref.workspace_key,
+            )
+            self.store.record_thread(
+                reply_id,
+                thread_ref.provider,
+                thread_ref.session_id,
+                subject,
+                workspace_key=thread_ref.workspace_key,
+            )
+        self.store.mark_message(
+            message_id,
+            sender_addr,
+            subject,
+            thread_ref.provider if thread_ref else None,
+            thread_ref.session_id if thread_ref else None,
+            "CONTROL_DIFF",
+        )
+
+    def _handle_help_command(
+        self,
+        sender_addr: str,
+        subject: str,
+        message_id: str,
+        references: str,
+        thread_ref: Optional[ThreadRef],
+    ) -> None:
+        bot_email = str(self.cfg["email"])
+        local_part, _, domain = bot_email.partition("@")
+        ws_map = normalize_workspaces(self.cfg)
+
+        lines: List[str] = [
+            t(self.locale, "help_title"),
+            "",
+            "## Zero-Quota Commands",
+            "",
+            "| Command | Action |",
+            "| :--- | :--- |",
+            "| `/status` | Show running tasks & recent history |",
+            "| `/stop` | Terminate the active task in this thread |",
+            "| `/diff` | Inspect uncommitted Git diff in the target workspace |",
+            "| `/help` | Show this quick reference card |",
+            "",
+            "## Subject Routing Tags",
+            "",
+            "- Providers: `[claude]` `[codex]` `[opencode]` `[gemini]` `[agy]` `[custom]`",
+            "- Read-only mode: `[plan]` / `[readonly]`",
+            "- Explicit model: `[model:opus]` or configured aliases",
+        ]
+
+        if ws_map:
+            lines.extend(["", "## Configured Workspaces", "", "| Key | Email Subaddress / Tag | Policy |", "| :--- | :--- | :---: |"])
+            for k, info in ws_map.items():
+                addr = f"`{local_part}+{k}@{domain}`" if domain else f"`[repo:{k}]`"
+                pol = "read-only" if info.get("readonly") else "read-write"
+                lines.append(f"| `{k}` | {addr} / `[repo:{k}]` | `{pol}` |")
+
+        avail_provs: List[str] = []
+        for pname in list_provider_names():
+            ok, _ = create_provider(pname, self.cfg).is_available()
+            if ok:
+                avail_provs.append(f"`{pname}`")
+        if avail_provs:
+            lines.extend(["", f"Detected local CLIs: {', '.join(avail_provs)}"])
+
+        reply_id, _, _, _ = send_email(
+            self.cfg,
+            to_addr=sender_addr,
+            subject=subject,
+            body_md="\n".join(lines),
+            orig_message_id=message_id,
+            orig_references=references,
+            provider=thread_ref.provider if thread_ref else None,
+            session_id=thread_ref.session_id if thread_ref else None,
+            ok=True,
+            model_label=t(self.locale, "help_model_label"),
+        )
+        if thread_ref:
+            self.store.record_thread(
+                message_id,
+                thread_ref.provider,
+                thread_ref.session_id,
+                subject,
+                workspace_key=thread_ref.workspace_key,
+            )
+            self.store.record_thread(
+                reply_id,
+                thread_ref.provider,
+                thread_ref.session_id,
+                subject,
+                workspace_key=thread_ref.workspace_key,
+            )
+        self.store.mark_message(
+            message_id,
+            sender_addr,
+            subject,
+            thread_ref.provider if thread_ref else None,
+            thread_ref.session_id if thread_ref else None,
+            "CONTROL_HELP",
         )
 
     def handle_raw_email(self, raw_bytes: bytes, uid_str: str) -> None:
@@ -469,6 +705,15 @@ class MailCodeBridge:
             default_provider=str(self.cfg.get("default_provider") or "claude"),
         )
 
+        plus_tag = extract_plus_tag(msg, str(self.cfg["email"]))
+        directives = parse_directives(
+            subject,
+            self.cfg,
+            inherited_provider=thread_ref.provider if thread_ref else None,
+            inherited_workspace=thread_ref.workspace_key if thread_ref else None,
+            plus_tag=plus_tag,
+        )
+
         # Control commands bypass conversation locks
         ctrl_cmd = detect_control_command(stripped_text if thread_ref else raw_text)
         if ctrl_cmd == "status":
@@ -477,21 +722,20 @@ class MailCodeBridge:
         if ctrl_cmd == "stop":
             self._handle_stop_command(sender_addr, subject, message_id, references, thread_ref)
             return
+        if ctrl_cmd == "diff":
+            self._handle_diff_command(
+                sender_addr, subject, message_id, references, thread_ref, directives
+            )
+            return
+        if ctrl_cmd == "help":
+            self._handle_help_command(sender_addr, subject, message_id, references, thread_ref)
+            return
 
         # Only strip quoted history on follow-up replies; preserve full forwarded emails on new threads!
         user_body = stripped_text if thread_ref else raw_text
         outbound_ctx_obj = None if thread_ref else self.store.lookup_outbound_context(in_reply_to, references)
         outbound_ctx = (
             (outbound_ctx_obj.subject, outbound_ctx_obj.body_excerpt) if outbound_ctx_obj else None
-        )
-
-        plus_tag = extract_plus_tag(msg, str(self.cfg["email"]))
-        directives = parse_directives(
-            subject,
-            self.cfg,
-            inherited_provider=thread_ref.provider if thread_ref else None,
-            inherited_workspace=thread_ref.workspace_key if thread_ref else None,
-            plus_tag=plus_tag,
         )
 
         # Start a fresh session if user switched provider or workspace mid-thread
@@ -571,6 +815,10 @@ class MailCodeBridge:
                 ack_timer.daemon = True
                 ack_timer.start()
 
+            voice_transcripts = transcribe_attachments(
+                str(self.cfg.get("voice_transcribe_hook") or ""), attachments
+            )
+
             prompt = build_agent_prompt(
                 cfg=self.cfg,
                 sender_addr=sender_addr,
@@ -579,7 +827,9 @@ class MailCodeBridge:
                 is_followup=bool(resume_session_id),
                 attachments=attachments,
                 outbox_dir=outbox_dir,
+                task_dir=task_dir,
                 outbound_ctx=outbound_ctx,
+                voice_transcripts=voice_transcripts,
             )
 
             def _bind_proc(p: subprocess.Popen[str]) -> None:
@@ -649,12 +899,18 @@ class MailCodeBridge:
                     max_lines=int(self.cfg.get("git_diff_max_lines", 120)),
                 )
 
+            reply_body = result.response_text
+            if voice_transcripts:
+                vt_label = t(self.locale, "voice_transcript_label")
+                vt_preview = "\n".join(f"> - **{p.name}**: {txt}" for p, txt in voice_transcripts)
+                reply_body = f"> [!NOTE] {vt_label}\n{vt_preview}\n\n{reply_body}"
+
             try:
                 reply_msg_id, _, _, _ = send_email(
                     self.cfg,
                     to_addr=sender_addr,
                     subject=subject,
-                    body_md=result.response_text,
+                    body_md=reply_body,
                     orig_message_id=message_id,
                     orig_references=references,
                     provider=directives.provider_name,

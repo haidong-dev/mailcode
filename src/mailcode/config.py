@@ -92,7 +92,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "allowed_senders": [],
     "require_auth_pass": "none",  # "none" | "dmarc" | "dkim" | "spf" | "dkim,dmarc"
     "workspace": str(Path.cwd()),
-    "workspaces": {},  # Optional named repos, e.g. {"backend": "~/projects/backend"}
+    "workspaces": {},  # Optional named repos: {"backend": "~/proj"} or {"prod": {"path": "~/prod", "readonly": true}}
     "tasks_dir": str(DEFAULT_DATA_DIR / "tasks"),
     "state_db": str(DEFAULT_DB_PATH),
     "locale": "en",  # "en" | "zh"
@@ -157,6 +157,8 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "max_inline_images": 4,
     "large_file_hook": "",  # Optional shell command receiving file path as $1, printing URL to stdout
     "large_file_ttl_hours": 72,
+    "voice_transcribe_hook": "",  # "" (disabled) | "auto" (local whisper) | custom shell command
+    "max_inline_prompt_chars": 16000,  # Spill longer email bodies to task_dir/email_body.txt to prevent ARG_MAX errors
     "include_git_diff": True,
     "git_diff_max_lines": 120,
     "extra_system_prompt": "",
@@ -210,14 +212,27 @@ def load_config(
             cfg[pkey] = str(Path(str(cfg[pkey])).expanduser())
 
     raw_workspaces = cfg.get("workspaces") or {}
+    normalized_ws: Dict[str, Dict[str, Any]] = {}
     if isinstance(raw_workspaces, dict):
-        cfg["workspaces"] = {
-            str(k).strip().lower(): str(Path(str(v)).expanduser())
-            for k, v in raw_workspaces.items()
-            if str(k).strip() and str(v).strip()
-        }
-    else:
-        cfg["workspaces"] = {}
+        for raw_k, raw_v in raw_workspaces.items():
+            key = str(raw_k).strip().lower()
+            if not key:
+                continue
+            if isinstance(raw_v, str) and raw_v.strip():
+                normalized_ws[key] = {
+                    "path": str(Path(raw_v.strip()).expanduser()),
+                    "readonly": False,
+                    "provider": "",
+                    "model": "",
+                }
+            elif isinstance(raw_v, dict) and str(raw_v.get("path") or "").strip():
+                normalized_ws[key] = {
+                    "path": str(Path(str(raw_v["path"]).strip()).expanduser()),
+                    "readonly": bool(raw_v.get("readonly", False)),
+                    "provider": str(raw_v.get("provider") or "").strip().lower(),
+                    "model": str(raw_v.get("model") or "").strip(),
+                }
+    cfg["workspaces"] = normalized_ws
 
     cfg["_config_path"] = str(path)
     cfg["_resolved_password"] = resolve_secret(str(cfg.get("password") or ""))

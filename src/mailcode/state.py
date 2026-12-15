@@ -251,3 +251,28 @@ class StateStore:
                 (limit,),
             ).fetchall()
             return [(str(r[0] or ""), str(r[1] or ""), str(r[2] or "")) for r in rows]
+
+    def list_history(
+        self, limit: int = 20
+    ) -> List[Tuple[str, str, str, str, str, str]]:
+        """Return detailed task history rows: (created_at, status, provider, session_id, sender, subject)."""
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT created_at, status, provider, session_id, sender, subject
+                FROM processed_messages
+                ORDER BY created_at DESC LIMIT ?
+                """,
+                (limit,),
+            ).fetchall()
+            return [
+                (
+                    str(r[0] or ""),
+                    str(r[1] or ""),
+                    str(r[2] or "-"),
+                    str(r[3] or "-"),
+                    str(r[4] or ""),
+                    str(r[5] or ""),
+                )
+                for r in rows
+            ]

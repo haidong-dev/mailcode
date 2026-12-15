@@ -146,3 +146,54 @@ def collect_git_diff(
         "total_lines": len(all_lines),
         "committed": head_changed,
     }
+
+
+def collect_working_tree_diff(
+    workspace: str, *, max_lines: int = 120
+) -> Tuple[bool, Optional[Dict[str, Any]]]:
+    """
+    Inspect current uncommitted Git working tree changes (for zero-quota `/diff` command).
+    Returns (is_git_repo, diff_data_or_none).
+    """
+    if not Path(workspace).is_dir():
+        return False, None
+
+    rc, out = _run_git(workspace, ["rev-parse", "--is-inside-work-tree"])
+    if rc != 0 or out.strip().lower() != "true":
+        return False, None
+
+    rc_head, _ = _run_git(workspace, ["rev-parse", "HEAD"])
+    if rc_head == 0:
+        rc_d, d_out = _run_git(workspace, ["diff", "HEAD", "--no-color", "--unified=2"])
+    else:
+        rc_d, d_out = _run_git(workspace, ["diff", "--no-color", "--unified=2"])
+
+    full_diff = d_out.strip() if rc_d == 0 else ""
+
+    rc_st, st_out = _run_git(workspace, ["status", "--porcelain"])
+    untracked: List[str] = []
+    if rc_st == 0:
+        for line in st_out.splitlines():
+            if line.startswith("?? "):
+                untracked.append(line[3:].strip())
+
+    insertions, deletions, files = _count_diff_stats(full_diff)
+    for uf in untracked:
+        if uf not in files:
+            files.append(uf)
+
+    if not full_diff and not untracked:
+        return True, None
+
+    all_lines = full_diff.splitlines() if full_diff else []
+    return True, {
+        "files": files,
+        "files_count": len(files),
+        "insertions": insertions,
+        "deletions": deletions,
+        "new_files": untracked,
+        "diff_lines": all_lines[:max_lines],
+        "truncated": len(all_lines) > max_lines,
+        "total_lines": len(all_lines),
+        "committed": False,
+    }

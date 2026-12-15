@@ -45,12 +45,15 @@
 
 ## 3 分钟快速上手
 
-### 1. 安装（零第三方依赖，仅需 Python 3.10+）
+### 1. 安装并 10 秒零邮箱抢先体验（零第三方依赖，仅需 Python 3.10+）
 
 ```bash
 git clone https://github.com/haidong-dev/mailcode.git
 cd mailcode
 pip install -e .
+
+# 无需配置邮箱，本地 10 秒体验路由、Git Diff 卡片与 HTML 邮件预览
+mailcode simulate -s "[claude] [plan] 审查当前仓库" --dry-run --open
 ```
 
 ### 2. 运行交互式配置向导
@@ -87,6 +90,11 @@ mailcode install-service --write
 - **零额度控制指令**（不消耗 AI 配额、不阻塞任务锁）：
   - 回复 `/status`（或 `状态`）：查看当前运行中的任务表和最近处理记录。
   - 回复 `/stop`（或 `取消`）：立即向当前线程的 Agent 进程组发送中止信号。
+  - 回复 `/diff`（或 `变更`）：1 秒返回当前仓库未提交的红绿 `git diff` 审阅卡片。
+  - 回复 `/help`（或 `帮助`）：返回所有已配置的 `workspaces` 子地址、只读锁和可用引擎速查卡。
+- **仓库级强制只读锁 & 超长邮件防爆护栏**：`workspaces` 支持对象策略 `{"prod": {"path": "~/prod", "readonly": true}}` 强制锁死生产库只读；超长转发邮件自动落盘 `email_body.txt`，根治命令行 `ARG_MAX` 崩溃。
+- **语音邮件派活（`voice_transcribe_hook`）**：设为 `"auto"`（自动探测本机 Whisper）或自定义转写命令，手机发 `.m4a` 语音附件即可直接派活。
+- **本地台账与磁盘清理**：`mailcode history` 查看任务记录，`mailcode clean --older-than 30d` 清理历史附件。
 - **智能延迟回执**：45 秒内完成的任务直接回正式答复不打扰；超过 45 秒自动发一封“后台深度处理中”进度提醒。
 - **重启防重复副作用**：电脑重启或服务中断时，MailCode 不会擅自重跑上次中断的任务，而是发恢复提醒等你回复确认。
 - **命令行推送并绑定上下文**：

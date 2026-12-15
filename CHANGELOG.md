@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.0 (2026-12-15)
+
+- **Zero-mailbox local test drive (`mailcode simulate`)**: Test routing, workspace policies, live agent runs (or `--dry-run`), Git Diff cards, and rendered HTML emails locally without configuring IMAP/SMTP first (`--out` / `--open`).
+- **Workspace-level read-only locks & defaults**: `workspaces` now accepts either a path string or a policy object (`{"path": "...", "readonly": true, "provider": "claude", "model": "..."}`) to lock production repos permanently into read-only `[plan]` mode.
+- **OS `ARG_MAX` safety guard (`max_inline_prompt_chars`)**: Huge forwarded email threads automatically spill to `task_dir/email_body.txt` instead of overflowing CLI argument limits (`Errno 7: Argument list too long`).
+- **Zero-quota `/diff` & `/help` email commands**: Reply `/diff` for an instant colorized working-tree diff card, or `/help` for a quick reference listing all configured workspaces and local CLIs.
+- **Voice-memo transcription hook (`voice_transcribe_hook`)**: Set to `"auto"` (auto-detects local `whisper-cli` / `mlx_whisper` / `whisper`) or any custom shell command to transcribe `.m4a` / `.ogg` / `.mp3` voice notes straight into agent tasks.
+- **Operations CLI (`mailcode history` & `mailcode clean`)**: Inspect recent task history in a terminal table or JSON, and prune old task attachment directories (`--older-than 30d --dry-run`).
+
 ## 0.2.0 (2026-12-15)
 
 - **Multi-workspace routing (`+repo` & `[repo:name]`)**: Map multiple repositories under `workspaces` in `config.json`. Route tasks automatically by emailing `agent+backend@yourdomain.com` (RFC 5233 subaddressing) or tagging `[repo:backend]` in the subject. Follow-up replies remember the bound workspace in SQLite (`thread_map` auto-migrates cleanly).

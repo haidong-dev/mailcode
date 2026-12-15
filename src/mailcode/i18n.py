@@ -64,6 +64,13 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "mode_readonly": "Read-Only",
         "cancelled_body": "Task cancelled as requested. Reply to this email whenever you want to run it again or adjust instructions.",
         "timeout_body": "Task timed out after {minutes} minutes and was terminated. Reply to this email to break it into smaller steps.",
+        "diff_model_label": "Git Diff",
+        "diff_not_git": "Workspace `{workspace}` is not a Git repository.",
+        "diff_clean": "Working tree in `{workspace}` is clean — no uncommitted changes.",
+        "diff_header": "Uncommitted working-tree changes in **`{workspace}`** (`{path}`).",
+        "help_model_label": "Quick Reference",
+        "help_title": "# MailCode Quick Reference",
+        "voice_transcript_label": "Voice Note Transcript",
     },
     "zh": {
         "lang_attr": "zh-CN",
@@ -124,6 +131,13 @@ STRINGS: Dict[str, Dict[str, str]] = {
         "mode_readonly": "只读规划",
         "cancelled_body": "已按你的指令中止当前任务。需要重新执行或调整要求时，直接回复这封邮件即可。",
         "timeout_body": "任务执行超过 {minutes} 分钟超时上限，已自动中止。你可以直接回复这封邮件让我拆分步骤继续推进。",
+        "diff_model_label": "代码变更",
+        "diff_not_git": "工作目录 `{workspace}` 不是 Git 仓库。",
+        "diff_clean": "工作目录 `{workspace}` 非常干净，当前没有未提交的代码变更。",
+        "diff_header": "工作目录 **`{workspace}`**（`{path}`）当前未提交的代码变更：",
+        "help_model_label": "指令速查",
+        "help_title": "# MailCode 指令与路由速查",
+        "voice_transcript_label": "语音转写内容",
     },
 }
 

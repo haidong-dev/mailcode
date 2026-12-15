@@ -15,10 +15,16 @@
   "workspace": "~/projects/my-repo",
   "workspaces": {
     "backend": "~/projects/backend",
-    "ios": "~/projects/ios-app"
+    "prod-infra": {
+      "path": "~/projects/prod-infra",
+      "readonly": true,
+      "provider": "claude"
+    }
   },
   "include_git_diff": true,
   "git_diff_max_lines": 120,
+  "max_inline_prompt_chars": 16000,
+  "voice_transcribe_hook": "",
   "locale": "en",
   "default_provider": "claude",
   "default_model": "",

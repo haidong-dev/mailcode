@@ -67,12 +67,15 @@ flowchart LR
 
 ## Quick Start (3 Minutes)
 
-### 1. Install
+### 1. Install & Try in 10 Seconds (No Email Required!)
 
 ```bash
 git clone https://github.com/haidong-dev/mailcode.git
 cd mailcode
 pip install -e .
+
+# Preview routing, Git Diff card & HTML email output locally — no mailbox needed
+mailcode simulate -s "[claude] [plan] Review this repo" --dry-run --open
 ```
 
 *(Or with `pipx install .` / `uv tool install .` — requires Python 3.10+, installs zero third-party packages.)*
@@ -128,6 +131,20 @@ Reply with a single command (no AI tokens consumed, bypasses conversation locks)
 
 - `/status` — Replies with a table of currently running tasks (elapsed time, provider/model) plus recent job history.
 - `/stop` — Immediately sends `SIGTERM` (then `SIGKILL`) to the active agent process group for that thread.
+- `/diff` — Returns an instant colorized working-tree `git diff` card for the target workspace.
+- `/help` — Replies with a quick-reference card listing all configured `workspaces` subaddresses, policies, and available local CLIs.
+
+### Voice-Memo Tasks (`voice_transcribe_hook`)
+
+Send a voice note (`.m4a`, `.mp3`, `.wav`, `.ogg`, `.opus`) from your phone when you don't want to type. Set `"voice_transcribe_hook": "auto"` (auto-detects local `whisper-cli`, `mlx_whisper`, or `whisper`) or any custom transcription shell command — MailCode transcribes the audio, passes it to your agent, and quotes the transcript in the reply card.
+
+### Local Ops & Maintenance CLI
+
+```bash
+mailcode simulate -s "[codex] Check tests" --open  # Local test drive + HTML preview
+mailcode history -n 20                             # View recent email task ledger (--json supported)
+mailcode clean --older-than 30d --dry-run          # Reclaim disk space from old attachments/outboxes
+```
 
 ### Bidirectional Files & Outbox Delivery
 
@@ -167,8 +184,10 @@ See [`config.example.json`](config.example.json) for a full template. Key option
 | `allowed_senders` | **Strict whitelist.** Emails from any other address are ignored and logged. |
 | `require_auth_pass` | `"none"` (default), `"dmarc"`, `"dkim"`, `"spf"`, or `"dkim,dmarc"` — enforces RFC 8601 `Authentication-Results` checks to block spoofed `From:` headers |
 | `workspace` | Default working directory passed to CLI coding agents |
-| `workspaces` | Optional map of named repositories (`{"backend": "~/projects/backend"}`) routed via `agent+backend@domain.com` or `[repo:backend]` |
+| `workspaces` | Optional map of named repos — string path or policy object `{"path": "...", "readonly": true, "provider": "claude"}` (routed via `agent+name@domain.com` or `[repo:name]`) |
 | `include_git_diff` | Embeds colorized `git diff` review cards when the agent modifies a Git workspace (`true` by default) |
+| `max_inline_prompt_chars` | Spills oversized forwarded emails to `task_dir/email_body.txt` to prevent OS `ARG_MAX` errors (default `16000`) |
+| `voice_transcribe_hook` | `""` (off), `"auto"` (local Whisper CLI), or custom command to transcribe audio attachments |
 | `locale` | `"en"` (default) or `"zh"` for localized email cards & system notices |
 | `default_provider` | `"claude"`, `"codex"`, `"opencode"`, `"gemini"`, `"agy"`, or `"custom"` |
 | `large_file_hook` | Optional command to upload files exceeding `max_attach_mb` and return a URL |
