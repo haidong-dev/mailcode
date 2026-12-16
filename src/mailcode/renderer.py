@@ -29,6 +29,7 @@ ALERT_COLORS: Dict[str, Tuple[str, str, str]] = {
     "IMPORTANT": ("#7C3AED", "#F5F3FF", "#6D28D9"),
     "WARNING": ("#D97706", "#FFFBEB", "#B45309"),
     "CAUTION": ("#DC2626", "#FEF2F2", "#B91C1C"),
+    "QUOTE": ("#B45309", "#FEFCE8", "#92400E"),
 }
 
 
@@ -258,7 +259,7 @@ def _render_blockquote(quote_lines: List[str], locale: str = "en") -> str:
         return ""
 
     first = quote_lines[0].strip()
-    m = re.match(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$", first, flags=re.I)
+    m = re.match(r"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|QUOTE)\]\s*(.*)$", first, flags=re.I)
     if m:
         kind = m.group(1).upper()
         rest_first = m.group(2).strip()
@@ -587,6 +588,46 @@ def _render_git_diff_card(git_diff: Dict[str, Any], locale: str = "en") -> str:
     )
 
 
+def _extract_preheader(body_md: str, *, max_len: int = 110, locale: str = "en") -> str:
+    """Build a clean, plain-text inbox preview snippet from the opening conclusion of body_md."""
+    if not body_md:
+        return ""
+    code_placeholder = f" {t(locale, 'preheader_code')} "
+    text = body_md.replace("\r\n", "\n").strip()
+    text = re.sub(r"```[\s\S]*?```", code_placeholder, text)
+    lines: List[str] = []
+    for raw in text.splitlines():
+        s = raw.strip()
+        if not s:
+            continue
+        if re.match(r"^[-*_]{3,}$", s):
+            continue
+        if re.match(r"^>\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|QUOTE)\]\s*$", s, flags=re.I):
+            continue
+        if re.match(r"^\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?$", s):
+            continue
+        s = re.sub(r"^>+\s*", "", s)
+        s = re.sub(r"^#{1,6}\s+", "", s)
+        s = re.sub(r"^(?:[-*+•]|\d+[.)])\s+", "", s)
+        if s.startswith("|") and s.endswith("|"):
+            cells = [c.strip() for c in s.strip("|").split("|") if c.strip()]
+            s = " · ".join(cells)
+        s = re.sub(r"!\[([^\]]*)\]\([^)]+\)", r"\1", s)
+        s = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", s)
+        s = re.sub(r"`([^`]+)`", r"\1", s)
+        s = re.sub(r"(\*\*|__|~~|\*|_)", "", s)
+        s = re.sub(r"\s+", " ", s).strip()
+        if s:
+            lines.append(s)
+        if sum(len(x) for x in lines) >= max_len + 20:
+            break
+
+    snippet = re.sub(r"\s+", " ", " ".join(lines)).strip()
+    if len(snippet) > max_len:
+        snippet = snippet[: max_len - 1].rstrip() + "…"
+    return snippet
+
+
 def render_email_html(
     body_md: str,
     *,
@@ -606,6 +647,7 @@ def render_email_html(
     footer_note: Optional[str] = None,
     locale: str = "en",
     sent_at: Optional[str] = None,
+    preheader: Optional[str] = None,
 ) -> str:
     """Wrap rendered Markdown body into a responsive, inline-styled email card."""
     body_html = markdown_body_to_html(body_md, locale=locale)
@@ -637,7 +679,7 @@ def render_email_html(
     meta_bits.append(timestamp)
     meta_right = " · ".join(meta_bits)
 
-    clean_subj = re.sub(r"^(?:re|回复)\s*[:：]\s*", "", (subject or "").strip(), flags=re.I)
+    clean_subj = re.sub(r"^(?:(?:re|回复|答复)\s*[:：]\s*)+", "", (subject or "").strip(), flags=re.I)
     subj_bar_html = ""
     if clean_subj:
         subj_bar_html = (
@@ -753,6 +795,20 @@ def render_email_html(
         "</td></tr>"
     )
 
+    effective_preheader = (
+        preheader.strip()
+        if preheader is not None
+        else _extract_preheader(body_md, locale=locale)
+    )
+    preheader_html = ""
+    if effective_preheader:
+        spacer = "&#847;&zwnj;&nbsp;" * 36
+        preheader_html = (
+            '<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;'
+            'font-size:1px;line-height:1px;color:#F4F5F7;opacity:0;">'
+            f"{html.escape(effective_preheader)}{spacer}</div>\n"
+        )
+
     return f"""<!DOCTYPE html>
 <html lang="{t(locale, 'lang_attr')}">
 <head>
@@ -760,7 +816,7 @@ def render_email_html(
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 </head>
 <body style="margin:0;padding:0;background-color:#F4F5F7;font-family:{FONT_SANS};color:#1F2937;-webkit-font-smoothing:antialiased;">
-  <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F5F7;padding:20px 10px 28px;">
+  {preheader_html}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="background-color:#F4F5F7;padding:20px 10px 28px;">
     <tr>
       <td align="center">
         <table role="presentation" width="100%" cellspacing="0" cellpadding="0" border="0" style="max-width:680px;background-color:#FFFFFF;border:1px solid #E5E7EB;border-radius:14px;overflow:hidden;">

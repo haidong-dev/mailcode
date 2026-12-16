@@ -33,6 +33,7 @@ from mailcode.mime_utils import (
     extract_body_and_attachments,
     extract_plus_tag,
     format_size,
+    strip_mobile_signature,
     verify_email_auth,
 )
 from mailcode.providers import PROVIDER_ALIASES, RunRequest, create_provider, list_provider_names
@@ -210,9 +211,10 @@ def parse_directives(
 
 def detect_control_command(text: str) -> Optional[str]:
     """Recognize lightweight instant commands (/status, /stop, /diff, /help) that consume zero AI quota."""
+    cleaned = strip_mobile_signature(text or "")
     first_line = ""
-    for line in (text or "").splitlines():
-        s = line.strip()
+    for line in cleaned.splitlines():
+        s = strip_mobile_signature(line.strip())
         if s:
             first_line = s
             break
@@ -777,7 +779,7 @@ class MailCodeBridge:
                 len(attachments),
             )
 
-            ack_delay = int(self.cfg.get("smart_ack_delay_seconds", 45))
+            ack_delay = int(self.cfg.get("smart_ack_delay_seconds", 180))
             ack_timer: Optional[threading.Timer] = None
             if ack_delay > 0:
                 def _send_delayed_ack() -> None:

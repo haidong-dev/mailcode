@@ -1,6 +1,7 @@
 {
   "email": "agent@example.com",
   "display_name": "MailCode Agent",
+  "dynamic_sender_name": true,
   "password": "env:MAILCODE_PASSWORD",
   "imap_host": "imap.gmail.com",
   "imap_port": 993,
@@ -70,7 +71,7 @@
   "use_imap_idle": true,
   "imap_idle_renew_seconds": 600,
   "max_workers": 3,
-  "smart_ack_delay_seconds": 45,
+  "smart_ack_delay_seconds": 180,
   "max_attach_mb": 20,
   "large_file_hook": "",
   "safety_guardrails": true

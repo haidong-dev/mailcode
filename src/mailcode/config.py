@@ -82,6 +82,7 @@ MAIL_PRESETS: Dict[str, Dict[str, Any]] = {
 DEFAULT_CONFIG: Dict[str, Any] = {
     "email": "",
     "display_name": "MailCode Agent",
+    "dynamic_sender_name": True,
     "password": "",
     "imap_host": "",
     "imap_port": 993,
@@ -151,7 +152,7 @@ DEFAULT_CONFIG: Dict[str, Any] = {
     "use_imap_idle": True,
     "imap_idle_renew_seconds": 600,
     "max_workers": 3,
-    "smart_ack_delay_seconds": 45,
+    "smart_ack_delay_seconds": 180,
     "max_attach_mb": 20,
     "max_inline_image_mb": 5,
     "max_inline_images": 4,

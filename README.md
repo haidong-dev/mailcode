@@ -153,9 +153,15 @@ mailcode clean --older-than 30d --dry-run          # Reclaim disk space from old
 - **Outbound:** MailCode injects an `outbox_dir` path into the prompt. Any file the agent saves there is automatically attached to the reply email (with CID inline previews for images).
 - **Oversized files (`> max_attach_mb`):** Optionally configure `large_file_hook` in `config.json` (any shell command that accepts the file path and prints a URL, e.g. uploading to S3/R2/Tailscale/transfer.sh). If unconfigured, MailCode cleanly lists the local host path instead of failing SMTP delivery.
 
+### Mobile Inbox Readability & Client Resilience
+
+- **Dynamic task-title sender name (`dynamic_sender_name: true`):** Most mobile mail apps bold the sender name on line 1. MailCode dynamically sets the `From:` display name to the cleaned task subject (stripping `[claude]` / `[repo:...]` tags and reply prefixes) so your inbox reads like a clean task board.
+- **Hidden HTML Preheader:** Automatically pulls the opening conclusion into an invisible padded preheader so inbox previews show the real answer instead of header chrome.
+- **Hardened mobile reply & signature cleaning:** Strips inline/same-line mobile quote dividers (Apple Mail, Gmail, Outlook, QQ Mail, NetEase Mail Master) and trailing mobile signatures (`Sent from my iPhone`, `Get Outlook for iOS`, `发自我的iPhone`, etc.) while preserving intentional `> [!QUOTE]` callouts and deduplicating stacked `Re:` prefixes.
+
 ### Smart Delayed Acknowledgements & Crash Recovery
 
-- **No noisy "Got it!" spam:** Fast tasks finish with a single clean answer. Only tasks running longer than `smart_ack_delay_seconds` (default `45s`) send a progress notice.
+- **No noisy "Got it!" spam:** Fast tasks finish with a single clean answer. Only tasks running longer than `smart_ack_delay_seconds` (default `180s`) send a progress notice.
 - **Safe restart recovery:** If your laptop sleeps or the daemon restarts mid-task, MailCode marks the task `INTERRUPTED` and emails you a recovery notice rather than blindly re-running side-effectful commands.
 
 ### Outbound Push with Instant Q&A (`mailcode send`)
@@ -180,6 +186,8 @@ See [`config.example.json`](config.example.json) for a full template. Key option
 
 | Key | Description |
 | :--- | :--- |
+| `display_name` | Brand name shown inside email cards (and fallback `From:` name when `dynamic_sender_name` is `false`) |
+| `dynamic_sender_name` | Uses the cleaned task subject as the `From:` display name so mobile inboxes bold the task title (`true` by default) |
 | `password` | App password, or `"env:MAILCODE_PASSWORD"` to read from an environment variable |
 | `smtp_security` | `"ssl"` (port 465), `"starttls"` (port 587), or `"none"` |
 | `allowed_senders` | **Strict whitelist.** Emails from any other address are ignored and logged. |

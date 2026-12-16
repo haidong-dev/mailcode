@@ -22,6 +22,49 @@ log = logging.getLogger("mailcode.mailer")
 
 INLINE_IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
+_SUBJECT_PREFIX_RE = re.compile(r"^(?:(?:re|fwd|fw|回复|转发|答复)\s*[:：]\s*)+", flags=re.I)
+_ROUTING_TAG_RE = re.compile(
+    r"\[(?:"
+    r"claude|claude-code|codex|opencode|gemini|agy|antigravity|custom"
+    r"|plan|readonly|read-only|只读|方案"
+    r"|fast|balanced|deep|opus|sonnet|haiku|快|均衡|深|顶"
+    r"|(?:model|repo|ws|workspace|provider)\s*:\s*[^\]\s]+"
+    r")\]",
+    flags=re.I,
+)
+
+
+def strip_subject_prefixes(subject: str) -> str:
+    """Strip stacked reply/forward prefixes (Re:/Fwd:/回复：/转发：/答复：) to normalize subject threading."""
+    if not subject:
+        return ""
+    return _SUBJECT_PREFIX_RE.sub("", subject.strip()).strip()
+
+
+def build_sender_display_name(
+    subject: str,
+    default_name: str = "MailCode Agent",
+    *,
+    enabled: bool = True,
+    max_len: int = 36,
+) -> str:
+    """
+    Build a dynamic From display name from the task subject so mobile mail clients
+    (which bold line 1 as the sender name) highlight the task title instead of repeating the bot name.
+    """
+    fallback = (default_name or "MailCode Agent").strip() or "MailCode Agent"
+    if not enabled:
+        return fallback
+    clean = strip_subject_prefixes(subject)
+    clean = _ROUTING_TAG_RE.sub("", clean)
+    clean = re.sub(r"[\r\n\t<>\"']+", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip()
+    if not clean:
+        return fallback
+    if len(clean) > max_len:
+        clean = clean[: max_len - 1].rstrip() + "…"
+    return clean
+
 
 def run_large_file_hook(hook_cmd: str, file_path: Path) -> Optional[str]:
     """
@@ -104,11 +147,13 @@ def send_email(
     Returns (message_id, attached_files, linked_meta, host_only_meta).
     """
     locale = str(cfg.get("locale") or "en")
-    clean_subject = (subject or "").strip() or t(locale, "default_reply_subject")
-    if is_reply and not re.match(r"^(re|回复)\s*[:：]", clean_subject, flags=re.I):
-        final_subject = f"Re: {clean_subject}"
+    raw_subject = (subject or "").strip()
+    clean_base = strip_subject_prefixes(raw_subject) or t(locale, "default_reply_subject")
+    if is_reply:
+        final_subject = f"Re: {clean_base}"
     else:
-        final_subject = clean_subject
+        final_subject = raw_subject or t(locale, "default_reply_subject")
+    clean_subject = clean_base
 
     domain = str(cfg["email"]).split("@")[-1] or "localhost"
     new_msg_id = f"<mailcode-{uuid.uuid4().hex}@{domain}>"
@@ -178,10 +223,15 @@ def send_email(
 
     effective_footer = footer_note or t(locale, "footer_default")
 
-    msg = EmailMessage()
-    msg["From"] = email.utils.formataddr(
-        (str(cfg.get("display_name") or "MailCode Agent"), str(cfg["email"]))
+    default_display_name = str(cfg.get("display_name") or "MailCode Agent")
+    sender_display_name = build_sender_display_name(
+        clean_subject,
+        default_name=default_display_name,
+        enabled=bool(cfg.get("dynamic_sender_name", True)),
     )
+
+    msg = EmailMessage()
+    msg["From"] = email.utils.formataddr((sender_display_name, str(cfg["email"])))
     msg["To"] = to_addr
     msg["Subject"] = final_subject
     msg["Date"] = email.utils.formatdate(localtime=True)
