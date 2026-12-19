@@ -111,6 +111,20 @@ mailcode install-service --write
 
 ---
 
+## 架构原则：微内核锁定 · 外围自由扩展（Core Frozen, Extensions Open）
+
+为了让 MailCode 在分享和二次开发中始终保持可靠、不因随意改动底层协议而出现漏信或死循环，本项目明确划分三层边界（详见 [CORE_LOCK.md](CORE_LOCK.md) 与给 AI 智能体的硬性护栏 [AGENTS.md](AGENTS.md)）：
+
+| 层级 | 范围 | 修改策略 | 说明 |
+| :--- | :--- | :---: | :--- |
+| **L0 不可变内核** | `src/mailcode/` 邮箱协议底座、线程状态库、防循环与安全校验 | **🔒 坚决锁定** | 只跟官方版本升级，禁止人工或 AI 随意魔改核心协议，确保基础收发长期稳定 |
+| **L1 声明式表层** | `config.json` 与前端品牌资源 | **🎨 配置定制** | 邮箱、白名单、`+repo` 路由、模型档位、App 图标与显示名，改错随时还原 |
+| **L2 自由扩展区** | `providers.custom`、钩子脚本、`mailcode send` 与外围插件/Skills | **🚀 鼓励二开** | 接入自定义 Agent、行业工作流、个人第二大脑与独立工具插件，隔离运行不拖垮主体 |
+
+> 个人域名邮箱从零开通与 DNS 配置方法见：[docs/DOMAIN_MAIL_SETUP.md](docs/DOMAIN_MAIL_SETUP.md)。
+
+---
+
 ## 安全建议
 
 1. 建议为 Agent 分配独立专用邮箱或子别名，不要直接接管个人主收件箱。

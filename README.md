@@ -217,6 +217,18 @@ See [`config.example.json`](config.example.json) for a full template. Key option
 
 ---
 
+## Architecture Principle: Core Frozen, Extensions Open
+
+To keep MailCode rock-solid when shared or customized by AI agents, MailCode enforces a strict microkernel boundary (see [CORE_LOCK.md](CORE_LOCK.md) and [AGENTS.md](AGENTS.md)):
+
+| Layer | Scope | Policy | Purpose |
+| :--- | :--- | :---: | :--- |
+| **L0 Immutable Core** | `src/mailcode/*` (IMAP IDLE, RFC 5322 threading, loop guard, SQLite state, renderer) | **🔒 Frozen** | Upgrade via official releases only; prevents accidental regressions in mail delivery |
+| **L1 Declarative Surface** | `config.json` & branding assets | **🎨 Config-only** | Mailboxes, allowlists, `+repo` workspaces, model tags, client icon/name |
+| **L2 Open Extensions** | `providers.custom`, hooks, `mailcode send`, skills & plugins | **🚀 Open for secondary dev** | Build personalized workflows and tools safely isolated from the core |
+
+---
+
 ## Security Model
 
 Because MailCode executes local CLI coding agents on your machine, treat security seriously:
